@@ -52,7 +52,7 @@ if __name__ == "__main__":
 
     # Task 2.2
     # Train Network
-    num_epochs = 500
+    num_epochs = 1001
 
     model.train()
     train_accuracies = []
@@ -79,12 +79,27 @@ if __name__ == "__main__":
         if epoch % 50 == 0:
             print(f"Epoch {epoch}: Loss = {loss.item()}")
 
-            with torch.no_grad():
-                t_eval = torch.linspace(0,1,500)[:, None]
-                u_pred = model(t_eval).numpy()
-                plt.clf()
-                plt.plot(t_eval, u_pred)
-                plt.plot(train_points, train_targets, "o")
-                plt.ylim((-5,5))
-                plt.pause(0.005)
+            # with torch.no_grad():
+            #     t_eval = torch.linspace(0,1,500)[:, None]
+            #     u_pred = model(t_eval).numpy()
+            #     plt.clf()
+            #     plt.plot(t_eval, u_pred)
+            #     plt.plot(train_points, train_targets, "o")
+            #     plt.ylim((-5,5))
+            #     plt.pause(0.005)
 
+
+    # Last plot
+    with torch.no_grad():
+        t_eval = torch.linspace(0,1,500)[:, None]
+        u_pred = model(t_eval).numpy()
+
+        plt.clf()
+        plt.plot(t_eval, u_pred, label="prediction")
+        plt.plot(train_points, train_targets, "o", label="training points")
+        plt.legend()
+        plt.ylim((-2,2))
+        plt.xlabel("$t$")
+        plt.ylabel("$x(t)$")
+        plt.grid()
+        plt.show()
