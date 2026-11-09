@@ -19,7 +19,7 @@ class simple_FNN(nn.Module):
 def analytical_solution(t_eval,
                         delta,
                         omega):
-    phi = torch.arctanh(-delta/omega)
+    phi = torch.arctan(-delta/omega)
     A = 1 / (2 * torch.cos(phi))
 
     return torch.exp(-delta * t_eval) * (2 * A * torch.cos(phi + omega * t_eval))
@@ -39,8 +39,9 @@ if __name__ == "__main__":
     train_targets = analytical_solution(train_points,delta, omega)
 
     # Define model, loss function and optimizer
+    num_epochs = 20001
     model = simple_FNN(1, 1)
-    optmizer = optim.LBFGS(model.parameters(), lr=1e-3)
+    optmizer = optim.LBFGS(model.parameters(), lr=1e-3, max_iter=num_epochs)
     loss_fn = nn.MSELoss()
 
     def closure():
@@ -48,48 +49,34 @@ if __name__ == "__main__":
         output = model(train_points)
         loss = loss_fn(output, train_targets)
         loss.backward()
+
+        epoch = optmizer.state_dict()["state"][0]["n_iter"]
+        if epoch % 200 == 0:
+            print(f"Epoch {epoch}: Loss = {loss.item()}")
+            with torch.no_grad():
+                t_eval = torch.linspace(0,1,500)[:, None]
+                u_pred = model(t_eval).numpy()
+                plt.clf()
+                plt.plot(t_eval, u_pred)
+                plt.plot(train_points, train_targets, "o")
+                plt.ylim((-5,5))
+                plt.pause(0.005)
         return loss
 
     # Task 2.2
     # Train Network
-    num_epochs = 1001
+
 
     model.train()
     train_accuracies = []
 
     time_domain = torch.linspace(0,1, 100)
 
-    for epoch in range(num_epochs):
-
-        # Forward pass
-        output = model(train_points)
-
-        # Compute loss
-        loss = loss_fn(output,train_targets)
-
-        # zero grad
-        optmizer.zero_grad()
-
-        # backpropagation
-        loss.backward()
-
-        # Take a step
-        optmizer.step(closure)
-
-        if epoch % 50 == 0:
-            print(f"Epoch {epoch}: Loss = {loss.item()}")
-
-            # with torch.no_grad():
-            #     t_eval = torch.linspace(0,1,500)[:, None]
-            #     u_pred = model(t_eval).numpy()
-            #     plt.clf()
-            #     plt.plot(t_eval, u_pred)
-            #     plt.plot(train_points, train_targets, "o")
-            #     plt.ylim((-5,5))
-            #     plt.pause(0.005)
+    optmizer.step(closure)
 
 
     # Last plot
+    model.eval()
     with torch.no_grad():
         t_eval = torch.linspace(0,1,500)[:, None]
         u_pred = model(t_eval).numpy()
