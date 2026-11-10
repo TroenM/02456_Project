@@ -9,13 +9,13 @@ torch.manual_seed(42)
 
 # Model parameters
 HIDDEN_SIZE = 128
-EPOCHS_ADAM = 500
+EPOCHS_ADAM = 0
 EPOCHS_LBFGS = 2000
 
 LR_ADAM = 5e-2
 LR_LBFGS = 3e-2
 
-# Physical Constant
+# Physical Constants
 m = torch.tensor([1.0])
 mu = torch.tensor([5.0])
 k = torch.tensor([500.0])
@@ -26,18 +26,25 @@ analytical_sol = Analytical(m, mu, k)
 loss_fn = nn.MSELoss()
 
 # Define training loop
-def train(input: torch.tensor, target: torch.tensor, model: SingleLayerFNN):
-    lbfgs = torch.optim.LBFGS(model.parameters(), lr = LR_LBFGS, 
-                              max_iter=EPOCHS_LBFGS,
-                              tolerance_change=1e-14,
-                              tolerance_grad=1e-14)
-    adam = torch.optim.Adam(model.parameters(), lr = LR_ADAM)
+def train_loop(input: torch.tensor, target: torch.tensor, model: SingleLayerFNN, loss_fn: callable, **kwargs):
+    # Just some kwargs to make the loop reusable in ex2_3.py
+    lr_adam = kwargs.get("lr_adam", LR_ADAM)
+    lr_lbfgs = kwargs.get("lr_lbfgs", LR_LBFGS)
+    epochs_adam = kwargs.get("epochs_adam", EPOCHS_ADAM)
+    epochs_lbfgs = kwargs.get("epochs_lbfgs", EPOCHS_LBFGS)
+    ###############
+
+    lbfgs = torch.optim.LBFGS(model.parameters(), lr = lr_lbfgs, 
+                              max_iter=epochs_lbfgs,
+                              tolerance_change=1e-10,
+                              tolerance_grad=1e-10)
+    adam = torch.optim.Adam(model.parameters(), lr = lr_adam)
 
     loss_history = {}
-    loss_history["loss"] = torch.zeros(EPOCHS_ADAM + EPOCHS_LBFGS)
+    loss_history["loss"] = torch.zeros(epochs_adam + epochs_lbfgs)
 
     print("Starting ADAM epochs ... ")
-    for epoch in range(EPOCHS_ADAM):
+    for epoch in range(epochs_adam):
         adam.zero_grad()
         pred = model(input)
         loss = loss_fn(pred, target)
@@ -62,7 +69,7 @@ def train(input: torch.tensor, target: torch.tensor, model: SingleLayerFNN):
         if (epoch % 10) == 0:
             print(f"Epoch: {epoch}, Loss: {loss.item():.4e}", end = "\r")
 
-        loss_history["loss"][epoch + EPOCHS_ADAM] = loss.item()
+        loss_history["loss"][epoch + epochs_adam] = loss.item()
         loss.backward()
 
         return loss
@@ -79,31 +86,32 @@ if __name__ == "__main__":
     # train the model
     model = SingleLayerFNN(HIDDEN_SIZE)
     model.train()
-    loss_history = train(t_train, x, model)
+    loss_history = train_loop(t_train, x, model, loss_fn)
     model.eval()
 
-    fig, ax = plt.subplots(2, 1, figsize = (10, 5))
+    fig, ax = plt.subplots(1, 1, figsize = (10, 5))
 
 
     # Plotting 
+    fontsize = 20
     t_eval = torch.linspace(0, 1, 100)[:, None]
-    ax[0].plot(t_eval, model(t_eval).detach(), label = "NN")
-    ax[0].plot(t_train, analytical_sol(t_train), marker = ".", linestyle = "", label = "Training data")
-    ax[0].set_title("Prediction")
-    ax[0].legend()
-    ax[0].grid()
-    ax[0].set_xlabel("t")
-    ax[0].set_ylabel("x(t)")
+    ax.plot(t_eval, model(t_eval).detach(), label = "NN")
+    ax.plot(t_train, analytical_sol(t_train), marker = "d", linestyle = "", markersize = 15, label = "Training data")
+    ax.set_title("Prediction", fontsize = fontsize)
+    ax.legend(fontsize=fontsize)
+    ax.grid()
+    ax.set_xlabel("t", fontsize = fontsize)
+    ax.set_ylabel("x(t)", fontsize = fontsize)
 
-    mask = loss_history["loss"] > 0
-    ax[1].semilogy(loss_history["loss"][mask], label = "Loss")
-    ax[1].vlines(EPOCHS_ADAM, loss_history["loss"].min(), loss_history["loss"].max(), 
-                 color = "gray", linestyle = "--", label = "Switch to L-BFGS")
-    ax[1].grid()
-    ax[1].legend()
-    ax[1].set_title("Loss history")
-    ax[1].set_xlabel("Epoch")
-    ax[1].set_ylabel("Loss")
+    # mask = loss_history["loss"] > 0
+    # ax[1].semilogy(loss_history["loss"][mask], label = "Loss")
+    # # ax[1].vlines(EPOCHS_ADAM, loss_history["loss"].min(), loss_history["loss"].max(), 
+    # #              color = "gray", linestyle = "--", label = "Switch to L-BFGS")
+    # ax[1].grid()
+    # # ax[1].legend()
+    # ax[1].set_title("Loss history", fontsize = fontsize)
+    # ax[1].set_xlabel("Epoch", fontsize = fontsize)
+    # ax[1].set_ylabel("Loss", fontsize = fontsize)
 
     fig.tight_layout()
     fig.savefig("./figures/task2/ex2_2.png", dpi = 500)
