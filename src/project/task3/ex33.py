@@ -10,7 +10,7 @@ print("Using device: ", device)
 torch.manual_seed(42)
 
 # PINN architecture
-NUM_LAYERS = 5
+NUM_LAYERS = 3
 HIDDEN_SIZE = 50
 
 # Training paramerters
@@ -21,7 +21,7 @@ EPOCHS_ADAM = 1000
 EPOCHS_LBFGS = 200
 
 LR_ADAM = 5e-4
-LR_LBFGS = 1e-3
+LR_LBFGS = 1e-4
 
 TOL_CHANGE = 1e-10 #LBFGS residuel change tolerance (set these low to avoid LBFGS stopping early)
 TOL_GRAD = 1e-10 # LBFGS solution gradient tolerance
@@ -202,11 +202,11 @@ if __name__ == "__main__":
     ax[1,0].set_ylabel("t")
     plt.colorbar(analyt)
 
-    loss_mask = loss_history > 0
-    ax[2,0].semilogy(loss_history[loss_mask])
-    ax[2,0].set_title("Loss history")
-    ax[2,0].set_xlabel("Epoch")
-    ax[2,0].set_ylabel("Loss")
+    error = ax[2,0].contourf(Xs, Ts, pred - analytical(Ts, Xs, alpha))
+    ax[2,0].set_title("Error (FNN(t,x) - u(t,x))")
+    ax[2,0].set_xlabel("x")
+    ax[2,0].set_ylabel("t")
+    plt.colorbar(error)
 
     ax[0, 1].plot(t_nodes.cpu().detach(), pred[:, 0] - pred[:, -1])
     ax[0, 1].set_title("Boundary condition error")
@@ -217,6 +217,14 @@ if __name__ == "__main__":
     ax[1, 1].set_title("Initial condition error")
     ax[1, 1].set_xlabel("x")
     ax[1, 1].set_ylabel("PINN(0, x) - IC(x)")
+
+    loss_mask = loss_history > 0
+    ax[2,1].semilogy(loss_history[loss_mask])
+    ax[2,1].set_title("Loss history")
+    ax[2,1].set_xlabel("Epoch")
+    ax[2,1].set_ylabel("Loss")
+
+    
 
     fig.tight_layout()
     plt.show()
