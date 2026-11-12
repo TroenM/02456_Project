@@ -10,21 +10,21 @@ print("Using device: ", device)
 torch.manual_seed(42)
 
 # PINN architecture
-NUM_LAYERS = 3
+NUM_LAYERS = 5
 HIDDEN_SIZE = 50
 
 # Training paramerters
-LAMBDA_IC = torch.tensor([10.0], device=device)
-LAMBDA_BC = torch.tensor([10.0], device=device)
+LAMBDA_IC = torch.tensor([20.0], device=device)
+LAMBDA_BC = torch.tensor([20.0], device=device)
 
-EPOCHS_ADAM = 1000
+EPOCHS_ADAM = 800
 EPOCHS_LBFGS = 200
 
 LR_ADAM = 5e-4
-LR_LBFGS = 1e-4
+LR_LBFGS = 1e-3
 
-TOL_CHANGE = 1e-10 #LBFGS residuel change tolerance (set these low to avoid LBFGS stopping early)
-TOL_GRAD = 1e-10 # LBFGS solution gradient tolerance
+TOL_CHANGE = 1e-14 #LBFGS residuel change tolerance (set these low to avoid LBFGS stopping early)
+TOL_GRAD = 1e-14 # LBFGS solution gradient tolerance
 
 
 # Model defition
@@ -46,6 +46,11 @@ t_grid, x_grid = torch.meshgrid(t_nodes, x_nodes, indexing="ij")
 
 t = t_grid.flatten().unsqueeze(-1)
 x = x_grid.flatten().unsqueeze(-1)
+
+x_in = torch.zeros_like(t)
+x_out = torch.ones_like(t) * L 
+t_ic = torch.zeros_like(x)
+
 
 # TODO: Loop through the values of "alphas" for generalizability once 
 # it works for a single alpha value
@@ -87,9 +92,6 @@ def _loss_bc(t: torch.Tensor, alpha: torch.Tensor, model: FNN) -> torch.Tensor:
     model: PINN(t, x, alpha)
     """
 
-    x_in = torch.zeros_like(t)
-    x_out = torch.ones_like(t) * L 
-
     pred_in = model(t, x_in, alpha)
     pred_out = model(t, x_out, alpha)
 
@@ -106,8 +108,6 @@ def _loss_ic(x: torch.Tensor, alpha: torch.Tensor, model: FNN) -> torch.Tensor:
     alpha: Diffusive coefficient
     model: PINN(t, x, alpha)
     """
-
-    t_ic = torch.zeros_like(x, requires_grad=True)
 
     pred = model(t_ic, x, alpha)
 
@@ -208,7 +208,7 @@ if __name__ == "__main__":
     ax[2,0].set_ylabel("t")
     plt.colorbar(error)
 
-    ax[0, 1].plot(t_nodes.cpu().detach(), pred[:, 0] - pred[:, -1])
+    ax[0, 1].plot(t_nodes.cpu().detach(), torch.abs(pred[:, 0] - pred[:, -1]))
     ax[0, 1].set_title("Boundary condition error")
     ax[0, 1].set_xlabel("t")
     ax[0, 1].set_ylabel("PINN(t, 0) - PINN(t, L)")
