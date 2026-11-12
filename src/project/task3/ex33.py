@@ -45,6 +45,9 @@ t_grid, x_grid = torch.meshgrid(t_nodes, x_nodes, indexing="ij")
 
 t = t_grid.flatten().unsqueeze(-1)
 x = x_grid.flatten().unsqueeze(-1)
+
+# TODO: Loop through the values of "alphas" for generalizability once 
+# it works for a single alpha value
 alpha = torch.ones(NT*NX, device=device).unsqueeze(-1)
 
 
@@ -69,7 +72,7 @@ def _loss_pde(t: torch.Tensor, x: torch.Tensor, alpha: torch.Tensor, model: FNN)
     dx = torch.autograd.grad(pred, x, torch.ones_like(pred), retain_graph=True, create_graph=True)[0]
     dxx = torch.autograd.grad(dx, x, torch.ones_like(dx), retain_graph=True)[0]
 
-    L_pde = torch.sum((dt - alpha * dxx)**2)
+    L_pde = torch.mean((dt - alpha * dxx)**2)
     return L_pde
 
 def _loss_bc(t: torch.Tensor, alpha: torch.Tensor, model: FNN) -> torch.Tensor:
@@ -89,7 +92,7 @@ def _loss_bc(t: torch.Tensor, alpha: torch.Tensor, model: FNN) -> torch.Tensor:
     pred_in = model(t, x_in, alpha)
     pred_out = model(t, x_out, alpha)
 
-    L_bc = torch.sum((pred_in - pred_out)**2)
+    L_bc = torch.mean((pred_in - pred_out)**2)
     return L_bc
 
 def _loss_ic(x: torch.Tensor, alpha: torch.Tensor, model: FNN) -> torch.Tensor:
@@ -107,7 +110,7 @@ def _loss_ic(x: torch.Tensor, alpha: torch.Tensor, model: FNN) -> torch.Tensor:
 
     pred = model(t_ic, x, alpha)
 
-    L_ic = torch.sum((intial_condition(x, L) - pred)**2)
+    L_ic = torch.mean((intial_condition(x, L) - pred)**2)
 
     return L_ic
 
