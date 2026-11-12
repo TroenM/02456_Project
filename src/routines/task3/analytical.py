@@ -8,3 +8,5 @@ def analytical(t: Tensor, x: Tensor, alpha: float | Tensor) -> Tensor:
 
     return sin(pi*x/L) * exp(-alpha * (pi/L)**2 * t)
 
+def intial_condition(x: Tensor, L: float) -> Tensor:
+    return sin(pi * x/L)
