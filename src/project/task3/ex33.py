@@ -10,12 +10,12 @@ print("Using device: ", device)
 torch.manual_seed(42)
 
 # PINN architecture
-NUM_LAYERS = 3
-HIDDEN_SIZE = 50
+NUM_LAYERS = 10
+HIDDEN_SIZE = 128
 
 # Training paramerters
 LAMBDA_IC = torch.tensor([10.0], device=device)
-LAMBDA_BC = torch.tensor([20.0], device=device)
+LAMBDA_BC = torch.tensor([10.0], device=device)
 
 EPOCHS_ADAM = 500
 EPOCHS_LBFGS = 500
@@ -25,6 +25,7 @@ LR_LBFGS = 1e-3
 
 TOL_CHANGE = 1e-10 #LBFGS residuel change tolerance (set these low to avoid LBFGS stopping early)
 TOL_GRAD = 1e-10 # LBFGS solution gradient tolerance
+
 
 # Model defition
 pinn = FNN(NUM_LAYERS, HIDDEN_SIZE)
@@ -139,7 +140,8 @@ def train_loop(model: FNN):
     adam = torch.optim.Adam(model.parameters(), lr = LR_ADAM)
     lbfgs = torch.optim.LBFGS(model.parameters(), lr = LR_LBFGS,
                               tolerance_change = TOL_CHANGE,
-                              tolerance_grad = TOL_GRAD)
+                              tolerance_grad = TOL_GRAD,
+                              max_iter=EPOCHS_LBFGS)
 
     for epoch in range(EPOCHS_ADAM):
         adam.zero_grad()
