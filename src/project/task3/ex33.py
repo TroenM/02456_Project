@@ -10,17 +10,17 @@ print("Using device: ", device)
 torch.manual_seed(42)
 
 # PINN architecture
-NUM_LAYERS = 10
-HIDDEN_SIZE = 128
+NUM_LAYERS = 5
+HIDDEN_SIZE = 50
 
 # Training paramerters
 LAMBDA_IC = torch.tensor([10.0], device=device)
 LAMBDA_BC = torch.tensor([10.0], device=device)
 
-EPOCHS_ADAM = 500
-EPOCHS_LBFGS = 500
+EPOCHS_ADAM = 1000
+EPOCHS_LBFGS = 200
 
-LR_ADAM = 1e-3
+LR_ADAM = 5e-4
 LR_LBFGS = 1e-3
 
 TOL_CHANGE = 1e-10 #LBFGS residuel change tolerance (set these low to avoid LBFGS stopping early)
@@ -69,9 +69,9 @@ def _loss_pde(t: torch.Tensor, x: torch.Tensor, alpha: torch.Tensor, model: FNN)
 
     pred = model(t, x, alpha)
 
-    dt = torch.autograd.grad(pred, t, torch.ones_like(pred), retain_graph=True)[0]
+    dt = torch.autograd.grad(pred, t, torch.ones_like(pred), retain_graph=True, create_graph=True)[0]
     dx = torch.autograd.grad(pred, x, torch.ones_like(pred), retain_graph=True, create_graph=True)[0]
-    dxx = torch.autograd.grad(dx, x, torch.ones_like(dx), retain_graph=True)[0]
+    dxx = torch.autograd.grad(dx, x, torch.ones_like(dx), retain_graph=True, create_graph=True)[0]
 
     L_pde = torch.mean((dt - alpha * dxx)**2)
     return L_pde
@@ -93,7 +93,7 @@ def _loss_bc(t: torch.Tensor, alpha: torch.Tensor, model: FNN) -> torch.Tensor:
     pred_in = model(t, x_in, alpha)
     pred_out = model(t, x_out, alpha)
 
-    L_bc = torch.mean((pred_in - pred_out)**2)
+    L_bc = torch.mean(pred_in**2) + torch.mean(pred_out**2)
     return L_bc
 
 def _loss_ic(x: torch.Tensor, alpha: torch.Tensor, model: FNN) -> torch.Tensor:
@@ -119,7 +119,7 @@ def loss_fn(t: torch.Tensor, x: torch.Tensor, alpha: torch.Tensor, model: FNN) -
 
     L_PDE = _loss_pde(t, x, alpha, model)
     L_BC = _loss_bc(t, alpha, model)
-    L_IC = _loss_ic(t, alpha, model)
+    L_IC = _loss_ic(x, alpha, model)
 
 
     loss = L_PDE + LAMBDA_BC * L_BC + LAMBDA_IC * L_IC 
