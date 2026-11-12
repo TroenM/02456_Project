@@ -1,0 +1,225 @@
+from routines.task3.fnn import FNN
+from routines.task3.analytical import analytical, intial_condition
+
+import torch
+import matplotlib.pyplot as plt
+
+device = "cuda" if torch.cuda.is_available() else torch.accelerator.current_accelerator()
+print("Using device: ", device)
+
+torch.manual_seed(42)
+
+# PINN architecture
+NUM_LAYERS = 3
+HIDDEN_SIZE = 50
+
+# Training paramerters
+LAMBDA_IC = torch.tensor([10.0], device=device)
+LAMBDA_BC = torch.tensor([20.0], device=device)
+
+EPOCHS_ADAM = 500
+EPOCHS_LBFGS = 500
+
+LR_ADAM = 1e-3
+LR_LBFGS = 1e-3
+
+TOL_CHANGE = 1e-10 #LBFGS residuel change tolerance (set these low to avoid LBFGS stopping early)
+TOL_GRAD = 1e-10 # LBFGS solution gradient tolerance
+
+# Model defition
+pinn = FNN(NUM_LAYERS, HIDDEN_SIZE)
+pinn.to(device)
+
+# Physical constants
+L = 10.0  # Domain length
+T = 3.0 # Max time step
+
+alphas = torch.arange(0.1, 5.0, 0.1)
+
+# Discretization
+NT = 100 # Number of t nodes
+NX = 200 # Number of x nodes
+t_nodes = torch.linspace(0, T, NT, requires_grad = True, device=device)
+x_nodes = torch.linspace(0, L, NX, requires_grad = True, device=device)
+t_grid, x_grid = torch.meshgrid(t_nodes, x_nodes, indexing="ij")
+
+t = t_grid.flatten().unsqueeze(-1)
+x = x_grid.flatten().unsqueeze(-1)
+alpha = torch.ones(NT*NX, device=device).unsqueeze(-1)
+
+
+# Loss terms
+def _loss_pde(t: torch.Tensor, x: torch.Tensor, alpha: torch.Tensor, model: FNN) -> torch.Tensor:
+    """
+    Computes physical loss of 1.d Heat equation
+
+    df/dt - alpah d^2f/dx^2 = 0
+
+    params
+    ---
+    t: time tensor
+    x: spatial tensor
+    alpha: Diffusive coefficient
+    model: Pinn(t, x, alpha)
+    """
+
+    pred = model(t, x, alpha)
+
+    dt = torch.autograd.grad(pred, t, torch.ones_like(pred), retain_graph=True)[0]
+    dx = torch.autograd.grad(pred, x, torch.ones_like(pred), retain_graph=True, create_graph=True)[0]
+    dxx = torch.autograd.grad(dx, x, torch.ones_like(dx), retain_graph=True)[0]
+
+    L_pde = torch.sum((dt - alpha * dxx)**2)
+    return L_pde
+
+def _loss_bc(t: torch.Tensor, alpha: torch.Tensor, model: FNN) -> torch.Tensor:
+    """
+    Computes the boundary condition loss
+
+    params
+    ---
+    t: time tensor
+    alpha: Diffusive coefficient
+    model: PINN(t, x, alpha)
+    """
+
+    x_in = torch.zeros_like(t)
+    x_out = torch.ones_like(t) * L 
+
+    pred_in = model(t, x_in, alpha)
+    pred_out = model(t, x_out, alpha)
+
+    L_bc = torch.sum((pred_in - pred_out)**2)
+    return L_bc
+
+def _loss_ic(x: torch.Tensor, alpha: torch.Tensor, model: FNN) -> torch.Tensor:
+    """
+    Computes the inital condition loss
+
+    params
+    ---
+    x: spatial tensor
+    alpha: Diffusive coefficient
+    model: PINN(t, x, alpha)
+    """
+
+    t_ic = torch.zeros_like(x, requires_grad=True)
+
+    pred = model(t_ic, x, alpha)
+
+    L_ic = torch.sum((intial_condition(x, L) - pred)**2)
+
+    return L_ic
+
+def loss_fn(t: torch.Tensor, x: torch.Tensor, alpha: torch.Tensor, model: FNN) -> torch.Tensor:
+
+    L_PDE = _loss_pde(t, x, alpha, model)
+    L_BC = _loss_bc(t, alpha, model)
+    L_IC = _loss_ic(t, alpha, model)
+
+
+    loss = L_PDE + LAMBDA_BC * L_BC + LAMBDA_IC * L_IC 
+
+    return loss
+
+def train_loop(model: FNN):
+    """
+    Training loop. Set training parameters in the start of the script
+
+    params
+    ---
+    model: PINN(t, x, alpha)
+    """
+
+    loss_history = torch.zeros(EPOCHS_ADAM + EPOCHS_LBFGS)
+
+    adam = torch.optim.Adam(model.parameters(), lr = LR_ADAM)
+    lbfgs = torch.optim.LBFGS(model.parameters(), lr = LR_LBFGS,
+                              tolerance_change = TOL_CHANGE,
+                              tolerance_grad = TOL_GRAD)
+
+    for epoch in range(EPOCHS_ADAM):
+        adam.zero_grad()
+
+        loss = loss_fn(t, x, alpha, model)
+        loss_history[epoch] = loss.item()
+
+        loss.backward()
+        adam.step()
+
+        if epoch % 10 == 0:
+            print(f"Epoch: {epoch}/{EPOCHS_ADAM}, Loss: {loss.item():.4e}", end = "\r")
+
+    print("SWitching to LBFGS")
+
+    def closure():
+        lbfgs.zero_grad()
+        loss = loss_fn(t, x, alpha, model)
+
+        epoch = lbfgs.state_dict()['state'][0]['n_iter']
+        if (epoch % 10) == 0:
+            print(f"Epoch: {epoch}/{EPOCHS_LBFGS}, Loss: {loss.item():.4e}", end = "\r")
+
+        loss_history[epoch + EPOCHS_ADAM] = loss.item()
+        loss.backward()
+        return loss
+
+    lbfgs.step(closure)
+
+
+    return loss_history
+    
+# A little unorthdox, but now Tensor can be quickly prepped for plotting
+def to_plot_format(input: torch.Tensor):
+    return input.reshape(NT, NX).cpu().detach()
+torch.Tensor.to_plot_format = to_plot_format
+
+if __name__ == "__main__":
+
+    loss_history = train_loop(pinn)
+
+    # Plotting 
+    pred = pinn(t, x, alpha).to_plot_format()
+    Xs = x.to_plot_format() 
+    Ts = t.to_plot_format()
+    alpha = alpha.to_plot_format()
+
+    fig, ax = plt.subplots(3,2, figsize = (10, 8))
+    fnn = ax[0,0].contourf(Xs, Ts, pred)
+    ax[0,0].set_title("Prediction")
+    ax[0,0].set_xlabel("x")
+    ax[0,0].set_ylabel("t")
+    plt.colorbar(fnn)
+
+    analyt = ax[1,0].contourf(Xs, Ts, analytical(Ts, Xs, alpha))
+    ax[1,0].set_title("Analytical Solution")
+    ax[1,0].set_xlabel("x")
+    ax[1,0].set_ylabel("t")
+    plt.colorbar(analyt)
+
+    loss_mask = loss_history > 0
+    ax[2,0].semilogy(loss_history[loss_mask])
+    ax[2,0].set_title("Loss history")
+    ax[2,0].set_xlabel("Epoch")
+    ax[2,0].set_ylabel("Loss")
+
+    ax[0, 1].plot(t_nodes.cpu().detach(), pred[:, 0] - pred[:, -1])
+    ax[0, 1].set_title("Boundary condition error")
+    ax[0, 1].set_xlabel("t")
+    ax[0, 1].set_ylabel("PINN(t, 0) - PINN(t, L)")
+
+    ax[1, 1].plot(x_nodes.cpu().detach(), pred[0, :] - intial_condition(x_nodes.cpu(), L).detach())
+    ax[1, 1].set_title("Initial condition error")
+    ax[1, 1].set_xlabel("x")
+    ax[1, 1].set_ylabel("PINN(0, x) - IC(x)")
+
+    fig.tight_layout()
+    plt.show()
+
+
+
+
+
+
+
+
