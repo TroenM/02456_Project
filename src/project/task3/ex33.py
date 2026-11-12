@@ -10,21 +10,22 @@ print("Using device: ", device)
 torch.manual_seed(42)
 
 # PINN architecture
-NUM_LAYERS = 3
+NUM_LAYERS = 5
 HIDDEN_SIZE = 50
 
 # Training paramerters
 LAMBDA_IC = torch.tensor([10.0], device=device)
-LAMBDA_BC = torch.tensor([20.0], device=device)
+LAMBDA_BC = torch.tensor([10.0], device=device)
 
-EPOCHS_ADAM = 500
-EPOCHS_LBFGS = 500
+EPOCHS_ADAM = 1000
+EPOCHS_LBFGS = 200
 
-LR_ADAM = 1e-3
+LR_ADAM = 5e-4
 LR_LBFGS = 1e-3
 
 TOL_CHANGE = 1e-10 #LBFGS residuel change tolerance (set these low to avoid LBFGS stopping early)
 TOL_GRAD = 1e-10 # LBFGS solution gradient tolerance
+
 
 # Model defition
 pinn = FNN(NUM_LAYERS, HIDDEN_SIZE)
@@ -45,6 +46,9 @@ t_grid, x_grid = torch.meshgrid(t_nodes, x_nodes, indexing="ij")
 
 t = t_grid.flatten().unsqueeze(-1)
 x = x_grid.flatten().unsqueeze(-1)
+
+# TODO: Loop through the values of "alphas" for generalizability once 
+# it works for a single alpha value
 alpha = torch.ones(NT*NX, device=device).unsqueeze(-1)
 
 
@@ -65,11 +69,11 @@ def _loss_pde(t: torch.Tensor, x: torch.Tensor, alpha: torch.Tensor, model: FNN)
 
     pred = model(t, x, alpha)
 
-    dt = torch.autograd.grad(pred, t, torch.ones_like(pred), retain_graph=True)[0]
+    dt = torch.autograd.grad(pred, t, torch.ones_like(pred), retain_graph=True, create_graph=True)[0]
     dx = torch.autograd.grad(pred, x, torch.ones_like(pred), retain_graph=True, create_graph=True)[0]
-    dxx = torch.autograd.grad(dx, x, torch.ones_like(dx), retain_graph=True)[0]
+    dxx = torch.autograd.grad(dx, x, torch.ones_like(dx), retain_graph=True, create_graph=True)[0]
 
-    L_pde = torch.sum((dt - alpha * dxx)**2)
+    L_pde = torch.mean((dt - alpha * dxx)**2)
     return L_pde
 
 def _loss_bc(t: torch.Tensor, alpha: torch.Tensor, model: FNN) -> torch.Tensor:
@@ -89,7 +93,7 @@ def _loss_bc(t: torch.Tensor, alpha: torch.Tensor, model: FNN) -> torch.Tensor:
     pred_in = model(t, x_in, alpha)
     pred_out = model(t, x_out, alpha)
 
-    L_bc = torch.sum((pred_in - pred_out)**2)
+    L_bc = torch.mean(pred_in**2) + torch.mean(pred_out**2)
     return L_bc
 
 def _loss_ic(x: torch.Tensor, alpha: torch.Tensor, model: FNN) -> torch.Tensor:
@@ -107,7 +111,7 @@ def _loss_ic(x: torch.Tensor, alpha: torch.Tensor, model: FNN) -> torch.Tensor:
 
     pred = model(t_ic, x, alpha)
 
-    L_ic = torch.sum((intial_condition(x, L) - pred)**2)
+    L_ic = torch.mean((intial_condition(x, L) - pred)**2)
 
     return L_ic
 
@@ -115,7 +119,7 @@ def loss_fn(t: torch.Tensor, x: torch.Tensor, alpha: torch.Tensor, model: FNN) -
 
     L_PDE = _loss_pde(t, x, alpha, model)
     L_BC = _loss_bc(t, alpha, model)
-    L_IC = _loss_ic(t, alpha, model)
+    L_IC = _loss_ic(x, alpha, model)
 
 
     loss = L_PDE + LAMBDA_BC * L_BC + LAMBDA_IC * L_IC 
@@ -136,7 +140,8 @@ def train_loop(model: FNN):
     adam = torch.optim.Adam(model.parameters(), lr = LR_ADAM)
     lbfgs = torch.optim.LBFGS(model.parameters(), lr = LR_LBFGS,
                               tolerance_change = TOL_CHANGE,
-                              tolerance_grad = TOL_GRAD)
+                              tolerance_grad = TOL_GRAD,
+                              max_iter=EPOCHS_LBFGS)
 
     for epoch in range(EPOCHS_ADAM):
         adam.zero_grad()
