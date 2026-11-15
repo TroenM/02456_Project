@@ -219,6 +219,11 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
+# .DS_Store
+*.DS_Store
 
 # uv.lock
 uv.lock
+
+# all pdfs
+*.pdf
