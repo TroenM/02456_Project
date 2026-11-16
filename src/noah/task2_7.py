@@ -9,7 +9,6 @@ from marius.task2_3_newBFGS import forward_and_derivatives, calc_derevatives
 from marius.task2_3_newBFGS import t_domain, t_eval, mu, m, k, true_sol
 # PINN variables
 from marius.task2_3_newBFGS import train_targets, model, train_points, lambda_phys
-from marius.task2_3_newBFGS import DEVICE
 
 # Optimizer and loss history
 num_epochs = 200000
@@ -182,7 +181,7 @@ def closure():
 
 
 if __name__ == '__main__':
-    print(f"Running on {DEVICE}")
+    print(f"Starting training loop")
 
     def log_epoch(eval_idx):
         l, ld, lp = EVALS[eval_idx]
