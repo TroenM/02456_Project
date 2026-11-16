@@ -346,7 +346,7 @@ if __name__ == "__main__":
         ax[0].plot(t_eval, u_pred,alpha=0.7, label="prediction")
         ax[0].plot(train_points, train_targets, "o", label="data points")
         ax[0].legend()
-        ax[0].set_ylim((-5,5))
+        ax[0].set_ylim((-1.5,1.5))
         ax[0].set_xlabel("t")
         ax[0].set_ylabel("x")
 
