@@ -6,7 +6,7 @@ DTYPE = torch.float64
 # Functions
 from marius.task2_3_newBFGS import forward_and_derivatives, calc_derevatives
 # PDE variables
-from marius.task2_3_newBFGS import t_domain, t_eval, mu, m, k, true_sol
+from marius.task2_3_newBFGS import t_domain, t_eval, mu, m, k, true_sol, delta, omega
 # PINN variables
 from marius.task2_3_newBFGS import train_targets, model, train_points, lambda_phys
 
@@ -225,13 +225,28 @@ if __name__ == '__main__':
         log_epoch(-1)
 
     with torch.no_grad():
-        u_pred = (1 + t_eval**2 * model(t_eval)).cpu().numpy()
+        # Hard-IC model evaluated on t_eval (t_eval[0] == 0)
+        N, N_dot, *_ = forward_and_derivatives(t_eval, model)        # (1, 500)
+        tt = t_eval.T
+        x_pred     = (1 + tt**2 * N).T                                # (500, 1)
+        x_dot_pred = (2*tt*N + tt**2 * N_dot).T
+
+        # True velocity: d/dt [e^{-delta t} 2A cos(phi + omega t)]
+        phi = torch.arctan(-delta/omega)
+        A = 1 / (2*torch.cos(phi))
+        x_dot_true = 2*A*torch.exp(-delta*t_eval) * (-delta*torch.cos(phi + omega*t_eval)
+                                                     - omega*torch.sin(phi + omega*t_eval))
+
+        print("Initial condition check (t = 0):")
+        print(f"  x(0):     PINN = {x_pred[0].item():.10f}   true = {true_sol[0].item():.10f}   |err| = {abs(x_pred[0]-true_sol[0]).item():.2e}")
+        print(f"  x_dot(0): PINN = {x_dot_pred[0].item():.10f}   true = {x_dot_true[0].item():.10f}   |err| = {abs(x_dot_pred[0]-x_dot_true[0]).item():.2e}")
+
         plt.clf()
 
-        fig, ax = plt.subplots(1, 2)
+        fig, ax = plt.subplots(1, 3, figsize=(15, 4))
 
         ax[0].plot(t_eval.cpu(), true_sol.cpu(), "--", color="black",alpha=1, label="true solution")
-        ax[0].plot(t_eval.cpu(), u_pred,alpha=0.7, label="prediction")
+        ax[0].plot(t_eval.cpu(), x_pred.cpu(),alpha=0.7, label="prediction")
         ax[0].plot(train_points.cpu(), train_targets.cpu(), "o", label="data points")
         ax[0].legend()
         ax[0].set_ylim((-5,5))
@@ -244,5 +259,12 @@ if __name__ == '__main__':
         ax[1].legend()
         ax[1].grid()
         ax[1].set_xlabel("epoch")
+
+        ax[2].plot(t_eval.cpu(), x_dot_true.cpu(), "--", color="black", alpha=1, label="true x_dot")
+        ax[2].plot(t_eval.cpu(), x_dot_pred.cpu(), alpha=0.7, label="PINN x_dot")
+        ax[2].legend()
+        ax[2].set_xlabel("t")
+        ax[2].set_ylabel("x_dot")
+
         print('Done baby')
         plt.show()
