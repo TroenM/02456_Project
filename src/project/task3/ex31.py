@@ -1,50 +1,35 @@
 from routines.task3.analytical import analytical
+
+# Plot for task 3.1
 import matplotlib.pyplot as plt
-
+import numpy as np
 import torch
+alpha = 1
+x_eval = torch.linspace(0,10,200)
+t_eval = torch.linspace(0,10,200)
+x_grid,t_grid = torch.meshgrid(x_eval, t_eval)
+z = analytical(t_grid, x_grid, alpha)
+x_traj = [1,2,5,6,7]
+x_traj_idx = []
+for x in x_traj:
+    x_traj_idx.append((np.abs(x_eval - x)).argmin())
 
-# Settings
-N = 1000 # Spatial sample points
-fontsize = 25
+# Plot
+fig, ax = plt.subplots(1,2)
+fontsize = 20
+cont = ax[0].contourf(x_grid, t_grid, z, levels=100)
+colors = ["lightgreen","red", "blue", "mediumorchid", "violet"]
+for i,x_idx in enumerate(x_traj_idx):
+    ax[0].axvline(x=x_eval[x_idx], linestyle="--",color=colors[i], alpha=0.9)
+    ax[1].plot(t_eval, z[x_idx, :], label=f"x={x_eval[x_idx]:.1f}",color=colors[i])
+ax[0].set_xlabel("x", fontsize=fontsize)
+ax[0].set_ylabel("t", fontsize=fontsize)
+ax[0].set_title("Analytical solution", fontsize=fontsize)
+fig.colorbar(cont)
 
-# Physical constants
-diffusive_constants = [0.1, 0.5, 1.0, 2.0, 5.0]
-L = 10.0
+ax[1].legend(fontsize=fontsize)
+ax[1].set_xlabel("t", fontsize=fontsize)
+ax[1].set_title("Different trajectories", fontsize=fontsize)
 
-# Snapshots
-t = torch.tensor([0.0, 3.0, 9.0])
-
-# Spatial domain
-x = torch.linspace(0.0, L, N)
-
-# Meshgrid for one sweep plotting
-X, T = torch.meshgrid(x, t, indexing="ij")
-
-# Plotting
-fig, ax = plt.subplots(figsize = (15, 6))
-linestyles = ["-", "--", "-."]
-
-for idx, alpha in enumerate(diffusive_constants):
-    sol = analytical(T, X, alpha)
-    lines = ax.plot(x, sol, color = f"C{idx}")
-
-    # Different linestyles for each time stamp
-    for line, style in zip(lines, linestyles):
-        line.set_linestyle(style)
-        if style == "-":
-            line.set_label(r"$\alpha$ = " + f"{alpha}")
-
-# Add timing labels
-for time, style in zip(t, linestyles):
-    ax.plot([], [], color = "Black", linestyle = style, label = f"t = {time.item()}")
-
-
-ax.set_xlabel("x", fontsize=fontsize)
-ax.set_ylabel("u(t,x)", fontsize=fontsize)
-# ax.set_title("5 Selected Trajectories of Analytical 1d Heat eq.", fontsize=fontsize)
-fig.legend(fontsize = fontsize, loc="upper right")
-fig.savefig("./figures/task3/ex3_1.png", dpi = 600, transparent=True)
-# plt.show()
-
-
-
+fig.tight_layout()
+plt.show()

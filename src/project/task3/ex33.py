@@ -32,17 +32,16 @@ TOL_GRAD = 1e-14 # LBFGS solution gradient tolerance
 L = 10.0  # Domain length
 T = 3.0 # Max time step
 
-alphas = torch.arange(0.1, 5.0, 0.1)
-
 # Discretization
-NT = 100 # Number of t nodes
-NX = 200 # Number of x nodes
+NT = 50 # Number of t nodes
+NX = 50 # Number of x nodes
 t_nodes = torch.linspace(0, T, NT, requires_grad = True, device=device)
 x_nodes = torch.linspace(0, L, NX, requires_grad = True, device=device)
 t_grid, x_grid = torch.meshgrid(t_nodes, x_nodes, indexing="ij")
 
 t = t_grid.flatten().unsqueeze(-1)
 x = x_grid.flatten().unsqueeze(-1)
+alpha = torch.ones_like(t)
 
 x_in = torch.zeros_like(t)
 x_out = torch.ones_like(t) * L 
@@ -56,11 +55,6 @@ try:
     pinn.encoder.to(device)
 except:
     pass
-
-
-# TODO: Loop through the values of "alphas" for generalizability once 
-# it works for a single alpha value
-alpha = torch.ones(NT*NX, device=device).unsqueeze(-1)
 
 
 # Loss terms
@@ -130,7 +124,7 @@ def loss_fn(t: torch.Tensor, x: torch.Tensor, alpha: torch.Tensor, model: FNN) -
 
     loss = L_PDE + LAMBDA_BC * L_BC + LAMBDA_IC * L_IC 
 
-    return loss
+    return loss, L_PDE, L_BC, L_IC
 
 def train_loop(model: FNN):
     """
@@ -141,7 +135,11 @@ def train_loop(model: FNN):
     model: PINN(t, x, alpha)
     """
 
-    loss_history = torch.zeros(EPOCHS_ADAM + EPOCHS_LBFGS)
+    loss_history = {}
+    loss_history["loss"] = torch.zeros(EPOCHS_ADAM + EPOCHS_LBFGS + 1)
+    loss_history["pde"] = torch.zeros(EPOCHS_ADAM + EPOCHS_LBFGS + 1)
+    loss_history["bc"] = torch.zeros(EPOCHS_ADAM + EPOCHS_LBFGS + 1)
+    loss_history["ic"] = torch.zeros(EPOCHS_ADAM + EPOCHS_LBFGS + 1)
 
     adam = torch.optim.Adam(model.parameters(), lr = LR_ADAM)
     lbfgs = torch.optim.LBFGS(model.parameters(), lr = LR_LBFGS,
@@ -155,8 +153,11 @@ def train_loop(model: FNN):
     for epoch in range(EPOCHS_ADAM):
         adam.zero_grad()
 
-        loss = loss_fn(t, x, alpha, model)
-        loss_history[epoch] = loss.item()
+        loss, l_pde, l_bc, l_ic = loss_fn(t, x, alpha, model)
+        loss_history["loss"][epoch] = loss.item()
+        loss_history["pde"][epoch] = l_pde.item()
+        loss_history["bc"][epoch] = l_bc.item()
+        loss_history["ic"][epoch] = l_ic.item()
 
         loss.backward()
         adam.step()
@@ -168,13 +169,16 @@ def train_loop(model: FNN):
 
     def closure():
         lbfgs.zero_grad()
-        loss = loss_fn(t, x, alpha, model)
+        loss, l_pde, l_bc, l_ic = loss_fn(t, x, alpha, model)
 
         epoch = lbfgs.state_dict()['state'][0]['n_iter']
         if (epoch % 10) == 0:
             print(f"Epoch: {epoch}/{EPOCHS_LBFGS}, Loss: {loss.item():.4e}", end = "\r")
 
-        loss_history[epoch + EPOCHS_ADAM] = loss.item()
+        loss_history["loss"][epoch + EPOCHS_ADAM] = loss.item()
+        loss_history["pde"][epoch + EPOCHS_ADAM] = l_pde.item()
+        loss_history["bc"][epoch + EPOCHS_ADAM] = l_bc.item()
+        loss_history["ic"][epoch + EPOCHS_ADAM] = l_ic.item()
         loss.backward()
         return loss
 
@@ -184,19 +188,25 @@ def train_loop(model: FNN):
     return loss_history
     
 # A little unorthdox, but now Tensor can be quickly prepped for plotting
-def to_plot_format(input: torch.Tensor):
-    return input.reshape(NT, NX).cpu().detach()
+def to_plot_format(input: torch.Tensor, nt, nx):
+    return input.reshape(nt, nx).cpu().detach()
 torch.Tensor.to_plot_format = to_plot_format
 
-if __name__ == "__main__":
+def insight_plot():
+    NT = 100 # Number of t nodes
+    NX = 100 # Number of x nodes
+    t_nodes = torch.linspace(0, T, NT, requires_grad = True, device=device)
+    x_nodes = torch.linspace(0, L, NX, requires_grad = True, device=device)
+    t_grid, x_grid = torch.meshgrid(t_nodes, x_nodes, indexing="ij")
 
-    loss_history = train_loop(pinn)
-
+    t = t_grid.flatten().unsqueeze(-1)
+    x = x_grid.flatten().unsqueeze(-1)
+    alpha = torch.ones_like(t)
     # Plotting 
-    pred = pinn(t, x, alpha).to_plot_format()
-    Xs = x.to_plot_format() 
-    Ts = t.to_plot_format()
-    alpha = alpha.to_plot_format()
+    pred = pinn(t, x, alpha).to_plot_format(NT, NX)
+    Xs = x.to_plot_format(NT, NX) 
+    Ts = t.to_plot_format(NT, NX)
+    alpha = alpha.to_plot_format(NT, NX)
 
     fig, ax = plt.subplots(3,2, figsize = (10, 8))
     fnn = ax[0,0].contourf(Xs, Ts, pred)
@@ -229,21 +239,18 @@ if __name__ == "__main__":
     ax[1, 1].set_xlabel("x")
     ax[1, 1].set_ylabel("PINN(0, x) - IC(x)")
 
-    loss_mask = loss_history > 0
-    ax[2,1].semilogy(loss_history[loss_mask])
-    ax[2,1].set_title("Loss history")
-    ax[2,1].set_xlabel("Epoch")
-    ax[2,1].set_ylabel("Loss")
-
-    
+    loss_mask = loss_history["loss"] > 0
+    for key, _ in loss_history.items():
+        ax[2,1].semilogy(loss_history[key][loss_mask], label = key)
+        ax[2,1].set_title("Loss history")
+        ax[2,1].set_xlabel("Epoch")
+        ax[2,1].set_ylabel("Loss")
+        ax[2,1].legend()
 
     fig.tight_layout()
     plt.show()
 
+if __name__ == "__main__":
 
-
-
-
-
-
-
+    loss_history = train_loop(pinn)
+    insight_plot()
