@@ -31,32 +31,28 @@ def PINN_loss_fn(t,
                  lambda_IC,
                  mu,k,m):
     # Extract weights and biases
-    W1 = model.net[0].weight
-    b1 = model.net[0].bias
-    W2 = model.net[2].weight
-    b2 = model.net[2].bias
+    W1 = model.net[0].weight # [128, 1]
+    b1 = model.net[0].bias   # [128]
+    W2 = model.net[2].weight # [1, 128]
+    b2 = model.net[2].bias   # [1]
 
-    # Derevatives
-    z = t @ W1.T + b1          
-    h = torch.tanh(z)
-    sech2 = 1 - h.square()
+    # zhdisn
+    z = W1 @ t.T + b1[:, None] # [128, 10]     
+    h = torch.tanh(z)          # [128, 10]
+    sech2 = 1 - h.square()     # [128, 10]
 
-    w1 = W1[:,0]
-    x = h @ W2.T + b2
-    x_t = (sech2 * w1) @ W2.T
-    x_tt = ((-2 * h * sech2) * w1.square()) @ W2.T
+    x = W2 @ h  + b2          # [1, 10]
+
+
+    x_t = (W2.T * sech2 * W1).sum(dim=0, keepdim=True) # [1,10]
+    x_tt = (W1 * -2 * W2.T * h * sech2 * W1).sum(dim=0, keepdim=True)
 
     residual = x_tt + (mu / m) * x_t + (k / m) * x
     phys_loss = residual.square().mean()
     data_loss = (x - targets).square().mean()
 
     # Initial conditions: x(0)=1 and x'(0)=0
-    z0 = b1
-    h0 = torch.tanh(z0)
-    sech2_0 = 1 - h0.square()
-    x0 = h0 @ W2.T + b2
-    x0_t = (sech2_0 * w1) @ W2.T
-    IC_loss = (x0 - 1).square().mean() + x0_t.square().mean()
+    IC_loss = (x[0] - 1).square().mean() + x_t[0].square().mean()
 
     return data_loss + lambda_phys * phys_loss + lambda_IC * IC_loss
 
@@ -73,7 +69,7 @@ if __name__ == "__main__":
     lambda_IC = 100
 
     # Get training points and targets
-    train_points = torch.linspace(0,0.5,10)[:, None]
+    train_points = torch.linspace(0.1,0.5,10)[:, None]
     train_targets = analytical_solution(train_points,delta, omega)
 
     # Define model, loss function and optimizer

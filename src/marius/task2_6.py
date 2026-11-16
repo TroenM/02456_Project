@@ -24,7 +24,7 @@ class simple_PINN(nn.Module):
     def forward(self, x):
         return self.net(x)
 
-def PINN_loss_fn(t, targets, model, lambda_phys, lambda_IC, mu, k, m):
+def PINN_loss_fn(t, preds, targets, model, lambda_phys, lambda_IC, mu, k, m):
     t = t.detach().clone().requires_grad_(True)
     x = model(t)
 
@@ -37,7 +37,7 @@ def PINN_loss_fn(t, targets, model, lambda_phys, lambda_IC, mu, k, m):
 
     residual = x_tt + (mu / m) * x_t + (k / m) * x
     phys_loss = residual.square().mean()
-    data_loss = (x - targets).square().mean()
+    data_loss = (preds - targets).square().mean()
 
     t0 = torch.zeros((1, 1), dtype=t.dtype, requires_grad=True)
     x0 = model(t0)
@@ -61,28 +61,31 @@ if __name__ == "__main__":
     lambda_IC = 10
 
     # Get training points and targets
-    train_points = torch.linspace(0,0.5,10)[:, None]
+    train_points = torch.linspace(0.1,0.5,10)[:, None]
     train_targets = analytical_solution(train_points,delta, omega)
+
+    time_domain = torch.linspace(0,1, 100)[:, None]
 
     # Define model, loss function and optimizer
     num_epochs = 50001
     model = simple_PINN(1, 1)
     adam_optimizer = optim.Adam(model.parameters(), lr=1e-3)
-    loss_fn = lambda t, train_targets: PINN_loss_fn(t, train_targets,
+    loss_fn = lambda t, preds, train_targets, lambda_phys: PINN_loss_fn(t, preds,train_targets,
                                                     model=model, lambda_phys=lambda_phys,
                                                     lambda_IC=lambda_IC, mu=mu, k=k, m=m)
     loss_MSE = nn.MSELoss()
 
     # First train some interation using ADAM
     model.train()
-    for epoch in range(5001):
+    N_ADAM_EPOCH = 5001
+    for epoch in range(N_ADAM_EPOCH):
         adam_optimizer.zero_grad()
-        output = model(train_points)
-        loss = loss_MSE(output, train_targets)
+        preds = model(train_points)
+        loss = loss_fn(time_domain, preds, train_targets, 1)
         loss.backward()
         adam_optimizer.step()
 
-        if epoch % 100 == 0:
+        if epoch % 200 == 0:
             print(f"Epoch {epoch}: Loss = {loss.item()}")
             with torch.no_grad():
                 t_eval = torch.linspace(0,1,500)[:, None]
@@ -96,11 +99,12 @@ if __name__ == "__main__":
 
 
     # Train model using LBFGS
-    optimizer = optim.LBFGS(model.parameters(), lr=1e-6, max_iter=num_epochs,tolerance_change=1e-10, tolerance_grad=1e-10)
+    optimizer = optim.LBFGS(model.parameters(), lr=1e-3, max_iter=num_epochs,tolerance_change=1e-10, tolerance_grad=1e-10)
     def closure():
         optimizer.zero_grad()
-        #output = model(train_points)
-        loss = loss_fn(train_points, train_targets)
+        preds = model(train_points)
+        loss = loss_fn(time_domain, preds, train_targets, 1)
+        
         loss.backward()
 
         epoch = optimizer.state_dict()["state"][0]["n_iter"]
@@ -116,7 +120,6 @@ if __name__ == "__main__":
                 plt.pause(0.005)
         return loss
 
-    time_domain = torch.linspace(0,1, 100)
     optimizer.step(closure)
 
     # Last plot
