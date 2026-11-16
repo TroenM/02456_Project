@@ -1,6 +1,7 @@
 import torch
 from torch import nn, optim
 import matplotlib.pyplot as plt
+import numpy as np
 
 DTYPE = torch.float64
 
@@ -145,6 +146,15 @@ def verify_gradients(model, grad_W1, grad_W2, grad_b1, grad_b2, eps=1e-5):
 
         print(f"{name}: max absolute gradient error = {max_abs_error:.3e}")
 
+def save_training_results(filename, loss, loss_ic, loss_phys, loss_data, prediction):
+    np.savez(
+        filename,
+        loss=np.asarray(loss),
+        loss_ic=np.asarray(loss_ic),
+        loss_phys=np.asarray(loss_phys),
+        loss_data=np.asarray(loss_data),
+        prediction=np.asarray(prediction),
+    )
 
     
 # Define paramerts
@@ -287,6 +297,11 @@ optimizer.step(closure)
 #
 with torch.no_grad():
     u_pred = model(t_eval).numpy()
+
+    save_training_results(
+        "task2_5_results.npz", LOSS, LOSS_IC, LOSS_PHYS, LOSS_DATA, u_pred
+    )
+    
     plt.clf()
 
     fig, ax = plt.subplots(1, 2)
