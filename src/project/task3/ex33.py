@@ -19,8 +19,8 @@ NUM_MODES = 10
 LAMBDA_IC = torch.tensor([10.0], device=device)
 LAMBDA_BC = torch.tensor([10.0], device=device)
 
-EPOCHS_ADAM = 700
-EPOCHS_LBFGS = 1
+EPOCHS_ADAM = 200
+EPOCHS_LBFGS = 200
 
 LR_ADAM = 5e-4
 LR_LBFGS = 1e-3
@@ -60,7 +60,7 @@ except:
 
 # TODO: Loop through the values of "alphas" for generalizability once 
 # it works for a single alpha value
-alpha = torch.ones(NT*NX, device=device).unsqueeze(-1) * 5.0
+alpha = torch.ones(NT*NX, device=device).unsqueeze(-1)
 
 
 # Loss terms
@@ -145,9 +145,12 @@ def train_loop(model: FNN):
 
     adam = torch.optim.Adam(model.parameters(), lr = LR_ADAM)
     lbfgs = torch.optim.LBFGS(model.parameters(), lr = LR_LBFGS,
+                              max_iter=EPOCHS_LBFGS,
                               tolerance_change = TOL_CHANGE,
                               tolerance_grad = TOL_GRAD,
-                              max_iter=EPOCHS_LBFGS)
+                              line_search_fn="strong_wolfe",
+                              history_size=50,
+                              )
 
     for epoch in range(EPOCHS_ADAM):
         adam.zero_grad()
