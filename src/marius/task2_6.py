@@ -35,10 +35,10 @@ def PINN_loss_fn(t, data_points, data_targets, model, lambda_phys, lambda_IC, mu
     # Physics loss
     x = model(t)
     x_t = torch.autograd.grad(
-        x, t, grad_outputs=torch.ones_like(x), create_graph=True
+        x, t, grad_outputs=torch.ones_like(x), create_graph=True, retain_graph=True
     )[0]
     x_tt = torch.autograd.grad(
-        x_t, t, grad_outputs=torch.ones_like(x_t), create_graph=True
+        x_t, t, grad_outputs=torch.ones_like(x_t), create_graph=True, retain_graph=True
     )[0]
     residual = x_tt + (mu / m) * x_t + (k / m) * x
     phys_loss = residual.square().mean()
@@ -51,7 +51,7 @@ def PINN_loss_fn(t, data_points, data_targets, model, lambda_phys, lambda_IC, mu
     t0 = torch.zeros((1, 1), dtype=t.dtype, requires_grad=True)
     x0 = model(t0)
     x0_t = torch.autograd.grad(
-        x0, t0, grad_outputs=torch.ones_like(x0), create_graph=True
+        x0, t0, grad_outputs=torch.ones_like(x0), create_graph=True, retain_graph=True
     )[0]
     IC_loss = (x0 - 1).square().mean() + x0_t.square().mean()  # x(0)=1, x'(0)=0
 
@@ -97,12 +97,14 @@ model = simple_PINN(int(128)).to(dtype=DTYPE)
 
 # Training loop
 num_epochs = 200000
-optimizer = optim.LBFGS(model.parameters(), lr=1e-3, max_iter=num_epochs,tolerance_change=1e-10, tolerance_grad=1e-10)
+optimizer = optim.LBFGS(model.parameters(), lr=1, max_iter=num_epochs,tolerance_change=1e-10, tolerance_grad=1e-10,
+                        line_search_fn="strong_wolfe", history_size=50)
 LOSS = []
 LOSS_IC = []
 LOSS_PHYS = []
 LOSS_DATA = []
-
+printed_epochs = set()
+recorded_epochs = set()
 def closure():
     model.train()
     optimizer.zero_grad()
@@ -113,7 +115,22 @@ def closure():
                                                        train_targets, model, lambda_phys, 
                                                        lambda_IC, mu, k, m)
 
-    if (epoch % 200) == 0:
+    if epoch == 0:
+        _, _, _, autograd_loss = PINN_loss_fn(
+            t_domain, train_points, train_targets, model,
+            lambda_phys, lambda_IC, mu, k, m
+        )
+        autograd_gradients = torch.autograd.grad(autograd_loss, list(model.parameters()))
+        np.savez(
+                "src/marius/results/task2_6_gradients.npz",
+                grad_W1=autograd_gradients[0],
+                grad_b1=autograd_gradients[1],
+                grad_W2=autograd_gradients[2],
+                grad_b2=autograd_gradients[3]
+            )
+
+    if (epoch % 200) == 0 and epoch not in printed_epochs:
+        printed_epochs.add(epoch)
         model.eval()
         print(f"epoch: {epoch}, loss: {loss}")
         with torch.no_grad():
@@ -126,11 +143,12 @@ def closure():
             plt.ylim((-5,5))
             plt.pause(0.005)
 
-
-    LOSS.append(loss.item())
-    LOSS_PHYS.append(phys_loss.item())
-    LOSS_DATA.append(data_loss.item())
-    LOSS_IC.append(IC_loss.item())
+    if epoch not in recorded_epochs:
+        recorded_epochs.add(epoch)
+        LOSS.append(loss.item())
+        LOSS_PHYS.append(phys_loss.item())
+        LOSS_DATA.append(data_loss.item())
+        LOSS_IC.append(IC_loss.item())
 
     loss.backward()
     return loss
@@ -143,7 +161,7 @@ with torch.no_grad():
     u_pred = model(t_eval).numpy()
 
     save_training_results(
-        "task2_6_results.npz", LOSS, LOSS_IC, LOSS_PHYS, LOSS_DATA, u_pred
+        "src/marius/results/task2_6_results.npz", LOSS, LOSS_IC, LOSS_PHYS, LOSS_DATA, u_pred
     )
     plt.clf()
 

@@ -101,6 +101,36 @@ def calc_derevatives(t, W1, b1, W2, b2, h):
     return table
 
 def verify_gradients(model, grad_W1, grad_W2, grad_b1, grad_b2, eps=1e-5):
+    autograd_parameters = list(model.parameters())
+    manual_gradients = [
+        grad_W1,
+        grad_b1.reshape_as(model.net[0].bias),
+        grad_W2,
+        grad_b2.reshape_as(model.net[2].bias),
+    ]
+
+    np.savez(
+        "src/marius/results/task2_5_gradients.npz",
+        grad_W1=manual_gradients[0],
+        grad_b1=manual_gradients[1],
+        grad_W2=manual_gradients[2],
+        grad_b2=manual_gradients[3]
+    )
+
+    with torch.enable_grad():
+        autograd_loss = PINN_loss_fn(
+            t_domain, train_points, train_targets, model,
+            lambda_phys, lambda_IC, mu, k, m
+        )
+        autograd_gradients = torch.autograd.grad(autograd_loss, autograd_parameters)
+
+    names = ["W1", "b1", "W2", "b2"]
+    for i in range(4):
+        grad_manual = manual_gradients[i].reshape(-1)
+        grad_auto = autograd_gradients[i].reshape(-1)
+        relative_error = torch.norm(grad_manual - grad_auto) / (torch.norm(grad_auto) + 1e-12)
+        print(f"Initial gradient relative L2 error for {names[i]}: {relative_error.item():.3e}")
+
     # Get parameters and setup arrays for loop
     parameters = [
         model.net[0].weight,
@@ -186,11 +216,14 @@ model = simple_PINN(int(128)).to(dtype=DTYPE)
 
 # Training loop
 num_epochs = 200000
-optimizer = optim.LBFGS(model.parameters(), lr=1e-3, max_iter=num_epochs,tolerance_change=1e-10, tolerance_grad=1e-10)
+optimizer = optim.LBFGS(model.parameters(), lr=1, max_iter=num_epochs,tolerance_change=1e-10, tolerance_grad=1e-10, 
+                        line_search_fn="strong_wolfe", history_size=50)
 LOSS = []
 LOSS_IC = []
 LOSS_PHYS = []
 LOSS_DATA = []
+printed_epochs = set()
+recorded_epochs = set()
 @torch.no_grad()
 def closure():
     epoch = optimizer.state.get(model.net[0].weight, {}).get("n_iter", 0)
@@ -215,12 +248,15 @@ def closure():
     L_IC = (x_IC - 1).square().mean() + (x_dot_IC).square().mean()
 
     loss = L_data + lambda_phys * L_phys + lambda_IC * L_IC
-    LOSS.append(loss.item())
-    LOSS_PHYS.append(L_phys.item())
-    LOSS_DATA.append(L_data.item())
-    LOSS_IC.append(L_IC.item())
+    if epoch not in recorded_epochs:
+        recorded_epochs.add(epoch)
+        LOSS.append(loss.item())
+        LOSS_PHYS.append(L_phys.item())
+        LOSS_DATA.append(L_data.item())
+        LOSS_IC.append(L_IC.item())
 
-    if (epoch % 200) == 0:
+    if (epoch % 200) == 0 and epoch not in printed_epochs:
+        printed_epochs.add(epoch)
         print(f"epoch: {epoch}, loss: {loss}")
         with torch.no_grad():
             u_pred = model(t_eval).numpy()
@@ -274,17 +310,18 @@ def closure():
     # Optimizer step.  ##
     #####################
 
+    manual_grads = [
+            grad_W1,
+            grad_b1.reshape_as(b1),
+            grad_W2,
+            grad_b2.reshape_as(b2),
+        ]
+
     if epoch == 0:
         verify_gradients(model, grad_W1, grad_W2, grad_b1, grad_b2)
 
     optimizer.zero_grad(set_to_none=True)
 
-    manual_grads = [
-        grad_W1,
-        grad_b1.reshape_as(b1),
-        grad_W2,
-        grad_b2.reshape_as(b2),
-    ]
 
     for param, grad in zip(model.parameters(), manual_grads):
         param.grad = grad.detach().clone()
@@ -299,7 +336,7 @@ with torch.no_grad():
     u_pred = model(t_eval).numpy()
 
     save_training_results(
-        "task2_5_results.npz", LOSS, LOSS_IC, LOSS_PHYS, LOSS_DATA, u_pred
+        "src/marius/results/task2_5_results.npz", LOSS, LOSS_IC, LOSS_PHYS, LOSS_DATA, u_pred
     )
     
     plt.clf()
