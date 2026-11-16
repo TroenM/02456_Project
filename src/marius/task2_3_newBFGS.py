@@ -186,7 +186,6 @@ def save_training_results(filename, loss, loss_ic, loss_phys, loss_data, predict
         prediction=np.asarray(prediction),
     )
 
-    
 # Define paramerts
 m = torch.tensor(1.0, dtype=DTYPE)
 mu = torch.tensor(5.0, dtype=DTYPE)
@@ -213,150 +212,150 @@ model = simple_PINN(int(128)).to(dtype=DTYPE)
 #optimizer = torch.optim.Adam(model.parameters(), lr=1e-3)
 
 
+if __name__ == "__main__":
+    # Training loop
+    num_epochs = 200000
+    optimizer = optim.LBFGS(model.parameters(), lr=1, max_iter=num_epochs,tolerance_change=1e-10, tolerance_grad=1e-10, 
+                            line_search_fn="strong_wolfe", history_size=50)
+    LOSS = []
+    LOSS_IC = []
+    LOSS_PHYS = []
+    LOSS_DATA = []
+    printed_epochs = set()
+    recorded_epochs = set()
+    @torch.no_grad()
+    def closure():
+        epoch = optimizer.state.get(model.net[0].weight, {}).get("n_iter", 0)
+        # if epoch > num_epochs //2:
+        #     lambda_phys += 1/(num_epochs //2)
 
-# Training loop
-num_epochs = 200000
-optimizer = optim.LBFGS(model.parameters(), lr=1, max_iter=num_epochs,tolerance_change=1e-10, tolerance_grad=1e-10, 
-                        line_search_fn="strong_wolfe", history_size=50)
-LOSS = []
-LOSS_IC = []
-LOSS_PHYS = []
-LOSS_DATA = []
-printed_epochs = set()
-recorded_epochs = set()
-@torch.no_grad()
-def closure():
-    epoch = optimizer.state.get(model.net[0].weight, {}).get("n_iter", 0)
-    # if epoch > num_epochs //2:
-    #     lambda_phys += 1/(num_epochs //2)
+        ################
+        # Forward pass #
+        ################
+        # Physics loss
+        x_phys, x_dot_phys, x_dotdot_phys, z_phys, h_phys, sech2_phys = forward_and_derivatives(t_domain, model)
+        residual = (x_dotdot_phys + mu/m * x_dot_phys + k/m * x_phys) #Scaled by (m/k)
+        L_phys = residual.square().mean()  
 
-    ################
-    # Forward pass #
-    ################
-    # Physics loss
-    x_phys, x_dot_phys, x_dotdot_phys, z_phys, h_phys, sech2_phys = forward_and_derivatives(t_domain, model)
-    residual = (x_dotdot_phys + mu/m * x_dot_phys + k/m * x_phys) #Scaled by (m/k)
-    L_phys = residual.square().mean()  
+        # Data loss
+        x_data, x_dot_data, x_dotdot_data, z_data, h_data, sech2_data = forward_and_derivatives(train_points, model)
+        L_data = (x_data - train_targets.T).square().mean()
 
-    # Data loss
-    x_data, x_dot_data, x_dotdot_data, z_data, h_data, sech2_data = forward_and_derivatives(train_points, model)
-    L_data = (x_data - train_targets.T).square().mean()
+        # IC loss
+        t_IC = torch.zeros((1,1), dtype=t_domain.dtype, device=t_domain.device)
+        x_IC, x_dot_IC, x_dotdot_IC, z_IC, h_IC, sech2_IC = forward_and_derivatives(t_IC, model)
+        L_IC = (x_IC - 1).square().mean() + (x_dot_IC).square().mean()
 
-    # IC loss
-    t_IC = torch.zeros((1,1), dtype=t_domain.dtype, device=t_domain.device)
-    x_IC, x_dot_IC, x_dotdot_IC, z_IC, h_IC, sech2_IC = forward_and_derivatives(t_IC, model)
-    L_IC = (x_IC - 1).square().mean() + (x_dot_IC).square().mean()
+        loss = L_data + lambda_phys * L_phys + lambda_IC * L_IC
+        if epoch not in recorded_epochs:
+            recorded_epochs.add(epoch)
+            LOSS.append(loss.item())
+            LOSS_PHYS.append(L_phys.item())
+            LOSS_DATA.append(L_data.item())
+            LOSS_IC.append(L_IC.item())
 
-    loss = L_data + lambda_phys * L_phys + lambda_IC * L_IC
-    if epoch not in recorded_epochs:
-        recorded_epochs.add(epoch)
-        LOSS.append(loss.item())
-        LOSS_PHYS.append(L_phys.item())
-        LOSS_DATA.append(L_data.item())
-        LOSS_IC.append(L_IC.item())
+        if (epoch % 200) == 0 and epoch not in printed_epochs:
+            printed_epochs.add(epoch)
+            print(f"epoch: {epoch}, loss: {loss}")
+            with torch.no_grad():
+                u_pred = model(t_eval).numpy()
+                plt.clf()
+                plt.plot(t_eval, true_sol, "--", color="black",alpha=0.7, label="true solution")
+                plt.plot(t_eval, u_pred, label="prediction")
+                plt.plot(train_points, train_targets, "o", label="data points")
+                plt.legend()
+                plt.ylim((-5,5))
+                plt.pause(0.005)
 
-    if (epoch % 200) == 0 and epoch not in printed_epochs:
-        printed_epochs.add(epoch)
-        print(f"epoch: {epoch}, loss: {loss}")
-        with torch.no_grad():
-            u_pred = model(t_eval).numpy()
-            plt.clf()
-            plt.plot(t_eval, true_sol, "--", color="black",alpha=0.7, label="true solution")
-            plt.plot(t_eval, u_pred, label="prediction")
-            plt.plot(train_points, train_targets, "o", label="data points")
-            plt.legend()
-            plt.ylim((-5,5))
-            plt.pause(0.005)
+        ################
+        # Derevatives ##
+        ################
 
-    ################
-    # Derevatives ##
-    ################
+        # Get weights and biases
+        W1 = model.net[0].weight
+        b1 = model.net[0].bias
+        W2 = model.net[2].weight
+        b2 = model.net[2].bias
 
-    # Get weights and biases
-    W1 = model.net[0].weight
-    b1 = model.net[0].bias
-    W2 = model.net[2].weight
-    b2 = model.net[2].bias
+        # Calculate individual derevatives (using table)
+        # Phys loss
+        phys_table = calc_derevatives(t_domain, W1, b1, W2, b2, h_phys)
+        physs_dW1 = 2/len(t_domain) * (residual * (phys_table["dx_dotdot_dW1"] + mu/m*phys_table["dx_dot_dW1"] + k/m*phys_table["dx_dW1"])).sum(dim=1, keepdim=True)
+        physs_dW2 = 2/len(t_domain) * (residual * (phys_table["dx_dotdot_dW2"] + mu/m*phys_table["dx_dot_dW2"] + k/m*phys_table["dx_dW2"])).sum(dim=1, keepdim=True).T
+        physs_db1 = 2/len(t_domain) * (residual * (phys_table["dx_dotdot_db1"] + mu/m*phys_table["dx_dot_db1"] + k/m*phys_table["dx_db1"])).sum(dim=1, keepdim=True)
+        physs_db2 = 2/len(t_domain) * (residual * (phys_table["dx_dotdot_db2"] + mu/m*phys_table["dx_dot_db2"] + k/m*phys_table["dx_db2"])).sum(dim=1, keepdim=True)
 
-    # Calculate individual derevatives (using table)
-    # Phys loss
-    phys_table = calc_derevatives(t_domain, W1, b1, W2, b2, h_phys)
-    physs_dW1 = 2/len(t_domain) * (residual * (phys_table["dx_dotdot_dW1"] + mu/m*phys_table["dx_dot_dW1"] + k/m*phys_table["dx_dW1"])).sum(dim=1, keepdim=True)
-    physs_dW2 = 2/len(t_domain) * (residual * (phys_table["dx_dotdot_dW2"] + mu/m*phys_table["dx_dot_dW2"] + k/m*phys_table["dx_dW2"])).sum(dim=1, keepdim=True).T
-    physs_db1 = 2/len(t_domain) * (residual * (phys_table["dx_dotdot_db1"] + mu/m*phys_table["dx_dot_db1"] + k/m*phys_table["dx_db1"])).sum(dim=1, keepdim=True)
-    physs_db2 = 2/len(t_domain) * (residual * (phys_table["dx_dotdot_db2"] + mu/m*phys_table["dx_dot_db2"] + k/m*phys_table["dx_db2"])).sum(dim=1, keepdim=True)
+        # Data loss
+        data_table = calc_derevatives(train_points, W1, b1, W2, b2, h_data)
+        data_dW1 = 2/len(train_points) * ((x_data - train_targets.T) * data_table["dx_dW1"]).sum(dim=1, keepdim=True)
+        data_dW2 = 2/len(train_points) * ((x_data - train_targets.T) * data_table["dx_dW2"]).sum(dim=1, keepdim=True).T
+        data_db1 = 2/len(train_points) * ((x_data - train_targets.T) * data_table["dx_db1"]).sum(dim=1, keepdim=True)
+        data_db2 = 2/len(train_points) * ((x_data - train_targets.T) * data_table["dx_db2"]).sum(dim=1, keepdim=True)
 
-    # Data loss
-    data_table = calc_derevatives(train_points, W1, b1, W2, b2, h_data)
-    data_dW1 = 2/len(train_points) * ((x_data - train_targets.T) * data_table["dx_dW1"]).sum(dim=1, keepdim=True)
-    data_dW2 = 2/len(train_points) * ((x_data - train_targets.T) * data_table["dx_dW2"]).sum(dim=1, keepdim=True).T
-    data_db1 = 2/len(train_points) * ((x_data - train_targets.T) * data_table["dx_db1"]).sum(dim=1, keepdim=True)
-    data_db2 = 2/len(train_points) * ((x_data - train_targets.T) * data_table["dx_db2"]).sum(dim=1, keepdim=True)
+        # IC loss
+        IC_table = calc_derevatives(t_IC, W1, b1, W2, b2, h_IC)
+        IC_dW1 = 2 * (x_IC - 1) * IC_table["dx_dW1"] + 2 * x_dot_IC * IC_table["dx_dot_dW1"]
+        IC_dW2 = (2 * (x_IC - 1) * IC_table["dx_dW2"] + 2 * x_dot_IC * IC_table["dx_dot_dW2"]).T
+        IC_db1 = 2 * (x_IC - 1) * IC_table["dx_db1"] + 2 * x_dot_IC * IC_table["dx_dot_db1"]
+        IC_db2 = 2 * (x_IC - 1) * IC_table["dx_db2"] + 2 * x_dot_IC * IC_table["dx_dot_db2"]
 
-    # IC loss
-    IC_table = calc_derevatives(t_IC, W1, b1, W2, b2, h_IC)
-    IC_dW1 = 2 * (x_IC - 1) * IC_table["dx_dW1"] + 2 * x_dot_IC * IC_table["dx_dot_dW1"]
-    IC_dW2 = (2 * (x_IC - 1) * IC_table["dx_dW2"] + 2 * x_dot_IC * IC_table["dx_dot_dW2"]).T
-    IC_db1 = 2 * (x_IC - 1) * IC_table["dx_db1"] + 2 * x_dot_IC * IC_table["dx_dot_db1"]
-    IC_db2 = 2 * (x_IC - 1) * IC_table["dx_db2"] + 2 * x_dot_IC * IC_table["dx_dot_db2"]
+        # Calculate gradients
+        grad_W1 = data_dW1 + lambda_phys * physs_dW1 + lambda_IC * IC_dW1
+        grad_W2 = data_dW2 + lambda_phys * physs_dW2 + lambda_IC * IC_dW2
+        grad_b1 = (data_db1 + lambda_phys * physs_db1 + lambda_IC * IC_db1).squeeze()
+        grad_b2 = (data_db2 + lambda_phys * physs_db2 + lambda_IC * IC_db2).squeeze()
 
-    # Calculate gradients
-    grad_W1 = data_dW1 + lambda_phys * physs_dW1 + lambda_IC * IC_dW1
-    grad_W2 = data_dW2 + lambda_phys * physs_dW2 + lambda_IC * IC_dW2
-    grad_b1 = (data_db1 + lambda_phys * physs_db1 + lambda_IC * IC_db1).squeeze()
-    grad_b2 = (data_db2 + lambda_phys * physs_db2 + lambda_IC * IC_db2).squeeze()
+        #####################
+        # Optimizer step.  ##
+        #####################
 
-    #####################
-    # Optimizer step.  ##
-    #####################
+        manual_grads = [
+                grad_W1,
+                grad_b1.reshape_as(b1),
+                grad_W2,
+                grad_b2.reshape_as(b2),
+            ]
 
-    manual_grads = [
-            grad_W1,
-            grad_b1.reshape_as(b1),
-            grad_W2,
-            grad_b2.reshape_as(b2),
-        ]
+        if epoch == 0:
+            verify_gradients(model, grad_W1, grad_W2, grad_b1, grad_b2)
 
-    if epoch == 0:
-        verify_gradients(model, grad_W1, grad_W2, grad_b1, grad_b2)
-
-    optimizer.zero_grad(set_to_none=True)
-
-
-    for param, grad in zip(model.parameters(), manual_grads):
-        param.grad = grad.detach().clone()
-
-    return loss
-
-optimizer.step(closure)
+        optimizer.zero_grad(set_to_none=True)
 
 
-#
-with torch.no_grad():
-    u_pred = model(t_eval).numpy()
+        for param, grad in zip(model.parameters(), manual_grads):
+            param.grad = grad.detach().clone()
 
-    save_training_results(
-        "src/marius/results/task2_5_results.npz", LOSS, LOSS_IC, LOSS_PHYS, LOSS_DATA, u_pred
-    )
-    
-    plt.clf()
+        return loss
 
-    fig, ax = plt.subplots(1, 2)
+    optimizer.step(closure)
 
-    ax[0].plot(t_eval, true_sol, "--", color="black",alpha=1, label="true solution")
-    ax[0].plot(t_eval, u_pred,alpha=0.7, label="prediction")
-    ax[0].plot(train_points, train_targets, "o", label="data points")
-    ax[0].legend()
-    ax[0].set_ylim((-5,5))
-    ax[0].set_xlabel("t")
-    ax[0].set_ylabel("x")
 
-    ax[1].semilogy(LOSS, label="loss")
-    ax[1].semilogy(LOSS_DATA, label="loss data")
-    ax[1].semilogy(LOSS_IC, label="loss ic")
-    ax[1].semilogy(LOSS_PHYS, label="loss phys")
-    ax[1].legend()
-    ax[1].grid()
-    ax[1].set_xlabel("epoch")
-    plt.show()
-    print("hej")
+    #
+    with torch.no_grad():
+        u_pred = model(t_eval).numpy()
+
+        save_training_results(
+            "src/marius/results/task2_5_results.npz", LOSS, LOSS_IC, LOSS_PHYS, LOSS_DATA, u_pred
+        )
+        
+        plt.clf()
+
+        fig, ax = plt.subplots(1, 2)
+
+        ax[0].plot(t_eval, true_sol, "--", color="black",alpha=1, label="true solution")
+        ax[0].plot(t_eval, u_pred,alpha=0.7, label="prediction")
+        ax[0].plot(train_points, train_targets, "o", label="data points")
+        ax[0].legend()
+        ax[0].set_ylim((-5,5))
+        ax[0].set_xlabel("t")
+        ax[0].set_ylabel("x")
+
+        ax[1].semilogy(LOSS, label="loss")
+        ax[1].semilogy(LOSS_DATA, label="loss data")
+        ax[1].semilogy(LOSS_IC, label="loss ic")
+        ax[1].semilogy(LOSS_PHYS, label="loss phys")
+        ax[1].legend()
+        ax[1].grid()
+        ax[1].set_xlabel("epoch")
+        plt.show()
+        print("hej")
