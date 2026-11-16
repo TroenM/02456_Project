@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 DTYPE = torch.float64
 
-# Soft-IC PINN results produced by marius/task2_3_newBFGS.py (it saves relative to the repo root)
+# Soft-IC PINN results produced by marius/task2_3_newBFGS.py
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SOFT_IC_RESULTS = REPO_ROOT / "src/marius/results/task2_5_results.npz"
 
@@ -24,8 +24,8 @@ num_epochs = 200000
 optimizer = optim.LBFGS(
     model.parameters(), 
     lr=1,#e-3, 
-    max_iter=1,  # one iteration per step() so we can log the accepted loss each epoch
-    max_eval=100,  # per step(); default (max_iter*5//4 = 1) would leave the line search no trials
+    max_iter=1,
+    max_eval=100,
     tolerance_change=1e-10, 
     tolerance_grad=1e-10,
     line_search_fn='strong_wolfe',
@@ -33,7 +33,6 @@ optimizer = optim.LBFGS(
 LOSS = []
 LOSS_PHYS = []
 LOSS_DATA = []
-# Every closure evaluation (incl. line-search trial points): (loss, L_data, L_phys)
 EVALS = []
 _gradients_verified = False
 
@@ -218,9 +217,7 @@ if __name__ == '__main__':
                 plt.ylim((-5,5))
                 plt.pause(0.005)
 
-        # LBFGS's own stopping criteria only end the current step(), so check them here
         if optimizer.state[model.net[0].weight]["n_iter"] == n_before:
-            # step() returned before iterating: parameters didn't move, LOSS[-1] is final
             print(f"Converged (tolerance_grad) at epoch {epoch}")
             break
         if epoch > 0 and abs(LOSS[-1] - LOSS[-2]) < optimizer.defaults["tolerance_change"]:
@@ -234,8 +231,6 @@ if __name__ == '__main__':
         log_epoch(-1)
 
     # Soft-IC PINN from task2_3_newBFGS: trained in a separate process so it gets its own
-    # model object (task2_7 imports and trains the module-level `model` from that file).
-    # Delete the .npz to retrain it.
     if not SOFT_IC_RESULTS.exists():
         print("Training soft-IC PINN (marius/task2_3_newBFGS.py) in a subprocess ...")
         subprocess.run(
@@ -299,7 +294,7 @@ if __name__ == '__main__':
         ax[1,1].set_title(f"Soft IC: max err = {abs_err_soft.max().item():.2e}")
         ax[1,1].set_xlabel("t")
         ax[1,1].set_ylabel(r"$|x_{PINN} - x_{true}|$")
-        ax[1,1].sharey(ax[1,0])  # same y-scale so the two errors are directly comparable
+        ax[1,1].sharey(ax[1,0])
 
         print('Done baby')
         fig.tight_layout()
