@@ -11,7 +11,7 @@ print("Using device: ", device)
 torch.manual_seed(42)
 
 # PINN architecture
-NUM_LAYERS = 1
+NUM_LAYERS = 5
 HIDDEN_SIZE = 128
 NUM_MODES = 10
 
@@ -19,18 +19,18 @@ NUM_MODES = 10
 LAMBDA_IC = torch.tensor([10.0], device=device)
 LAMBDA_BC = torch.tensor([10.0], device=device)
 
-EPOCHS_ADAM = 200
-EPOCHS_LBFGS = 200
+EPOCHS_ADAM = 500
+EPOCHS_LBFGS = 500
 
 LR_ADAM = 5e-4
 LR_LBFGS = 1e-3
 
-TOL_CHANGE = 1e-14 #LBFGS residuel change tolerance (set these low to avoid LBFGS stopping early)
-TOL_GRAD = 1e-14 # LBFGS solution gradient tolerance
+TOL_CHANGE = 1e-20 #LBFGS residuel change tolerance (set these low to avoid LBFGS stopping early)
+TOL_GRAD = 1e-20 # LBFGS solution gradient tolerance
 
 # Physical constants
 L = 10.0  # Domain length
-T = 3.0 # Max time step
+T = 10.0 # Max time step
 
 # Discretization
 NT = 50 # Number of t nodes
@@ -250,7 +250,81 @@ def insight_plot():
     fig.tight_layout()
     plt.show()
 
+def report_plot(loss_history: dict, pinn: EncodedFNN):
+    # Plotting details
+    colors = ["lightgreen","red", "blue", "mediumorchid", "violet"]
+    fontsize = 20
+    N = 200
+
+    # Generate evaluation data points
+    alpha = 1
+    x_eval = torch.linspace(0, 10, N)
+    t_eval = torch.linspace(0, 10, N)
+    x_grid,t_grid = torch.meshgrid(x_eval, t_eval, indexing="ij")
+    x_traj = [1,2,5,6,7]
+    x_traj_idx = []
+    for x in x_traj:
+        x_traj_idx.append((torch.abs(x_eval - x)).argmin())
+
+    x = x_grid.flatten().unsqueeze(-1)
+    t = t_grid.flatten().unsqueeze(-1)
+    alphas = torch.ones_like(t) * alpha
+
+    # Generate analytical and predictionn
+    sol = analytical(t_grid, x_grid, alpha)
+    pred = pinn(t, x, alphas).to_plot_format(N, N)
+
+    # Contour plot
+    fig, ax = plt.subplot_mosaic([[0, 0, 1, 1], ['.', 2, 2, '.']], figsize=(12, 8))
+    cont = ax[0].contourf(x_grid, t_grid, pred, levels = 100)
+    fig.colorbar(cont, label = "u(x,t)")
+
+    # Add vertical lines and trajectories
+    for i,x_idx in enumerate(x_traj_idx):
+        ax[0].axvline(x=x_eval[x_idx], linestyle="--",color=colors[i], alpha=0.9)
+        ax[1].plot(t_eval, pred[x_idx, :], color=colors[i])
+        ax[1].plot(t_eval, sol[x_idx, :], 
+                   color=colors[i], linestyle = "", marker = "d", markersize = 2)
+        
+    ax[0].set_title("Prediction", fontsize = fontsize)
+    ax[0].set_xlabel("x", fontsize=fontsize)
+    ax[0].set_ylabel("t", fontsize=fontsize)
+
+    ax[1].plot([],[], color = "Black", linestyle = "-", label = "Prediction")
+    ax[1].plot([],[], color = "Black", marker = "d", markersize = 5, linestyle = "", label = "Analytical")
+    ax[1].legend(fontsize = fontsize)
+    ax[1].set_xlabel("t", fontsize = fontsize)
+    ax[1].set_ylabel("x", fontsize = fontsize)
+    ax[1].grid()
+    # Loss history
+    loss_mask = loss_history["loss"] > 0
+    for key, _ in loss_history.items():
+        ax[2].semilogy(loss_history[key][loss_mask], label = key)
+    ax[2].grid()
+    ax[2].set_title("Loss history",  fontsize = fontsize)
+    ax[2].set_xlabel("Epoch",  fontsize = fontsize)
+    ax[2].set_ylabel("Loss",  fontsize = fontsize)
+    ax[2].legend( fontsize = fontsize)
+    
+
+    fig.tight_layout()
+    fig.savefig("./figures/task3/ex3_4.png", dpi = 600, transparent=True)
+    plt.show()
+
+
+
+
+
 if __name__ == "__main__":
 
     loss_history = train_loop(pinn)
     insight_plot()
+
+    pinn.to("cpu")
+    try: 
+        pinn.encoder.to("cpu")
+    except:
+        pass
+
+    pinn.eval()
+    report_plot(loss_history, pinn)
