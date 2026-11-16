@@ -1,4 +1,5 @@
 from routines.task3.fnn import FNN
+from routines.task3.fnn_encoded import EncodedFNN
 from routines.task3.analytical import analytical, intial_condition
 
 import torch
@@ -10,26 +11,22 @@ print("Using device: ", device)
 torch.manual_seed(42)
 
 # PINN architecture
-NUM_LAYERS = 5
-HIDDEN_SIZE = 50
+NUM_LAYERS = 1
+HIDDEN_SIZE = 128
+NUM_MODES = 10
 
 # Training paramerters
-LAMBDA_IC = torch.tensor([20.0], device=device)
-LAMBDA_BC = torch.tensor([20.0], device=device)
+LAMBDA_IC = torch.tensor([10.0], device=device)
+LAMBDA_BC = torch.tensor([10.0], device=device)
 
-EPOCHS_ADAM = 800
-EPOCHS_LBFGS = 200
+EPOCHS_ADAM = 700
+EPOCHS_LBFGS = 1
 
 LR_ADAM = 5e-4
 LR_LBFGS = 1e-3
 
 TOL_CHANGE = 1e-14 #LBFGS residuel change tolerance (set these low to avoid LBFGS stopping early)
 TOL_GRAD = 1e-14 # LBFGS solution gradient tolerance
-
-
-# Model defition
-pinn = FNN(NUM_LAYERS, HIDDEN_SIZE)
-pinn.to(device)
 
 # Physical constants
 L = 10.0  # Domain length
@@ -51,10 +48,19 @@ x_in = torch.zeros_like(t)
 x_out = torch.ones_like(t) * L 
 t_ic = torch.zeros_like(x)
 
+# Model defition
+# pinn = FNN(NUM_LAYERS, HIDDEN_SIZE)
+pinn = EncodedFNN(NUM_LAYERS, HIDDEN_SIZE, NUM_MODES, L)
+pinn.to(device)
+try:
+    pinn.encoder.to(device)
+except:
+    pass
+
 
 # TODO: Loop through the values of "alphas" for generalizability once 
 # it works for a single alpha value
-alpha = torch.ones(NT*NX, device=device).unsqueeze(-1)
+alpha = torch.ones(NT*NX, device=device).unsqueeze(-1) * 5.0
 
 
 # Loss terms
@@ -208,10 +214,12 @@ if __name__ == "__main__":
     ax[2,0].set_ylabel("t")
     plt.colorbar(error)
 
-    ax[0, 1].plot(t_nodes.cpu().detach(), torch.abs(pred[:, 0] - pred[:, -1]))
+    ax[0, 1].plot(t_nodes.cpu().detach(), pred[:, 0], label = "x = 0")
+    ax[0, 1].plot(t_nodes.cpu().detach(), pred[:, -1], label = "x = L")
     ax[0, 1].set_title("Boundary condition error")
     ax[0, 1].set_xlabel("t")
-    ax[0, 1].set_ylabel("PINN(t, 0) - PINN(t, L)")
+    ax[0, 1].set_ylabel("PINN(t, x)")
+    ax[0, 1].legend()
 
     ax[1, 1].plot(x_nodes.cpu().detach(), pred[0, :] - intial_condition(x_nodes.cpu(), L).detach())
     ax[1, 1].set_title("Initial condition error")
