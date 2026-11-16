@@ -1,7 +1,16 @@
 import torch
 from torch import nn, optim
 import matplotlib.pyplot as plt
+import numpy as np
+import os
+import subprocess
+import sys
+from pathlib import Path
 DTYPE = torch.float64
+
+# Soft-IC PINN results produced by marius/task2_3_newBFGS.py
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SOFT_IC_RESULTS = REPO_ROOT / "src/marius/results/task2_5_results.npz"
 
 # Functions
 from marius.task2_3_newBFGS import forward_and_derivatives, calc_derevatives
@@ -15,8 +24,8 @@ num_epochs = 200000
 optimizer = optim.LBFGS(
     model.parameters(), 
     lr=1,#e-3, 
-    max_iter=1,  # one iteration per step() so we can log the accepted loss each epoch
-    max_eval=100,  # per step(); default (max_iter*5//4 = 1) would leave the line search no trials
+    max_iter=1,
+    max_eval=100,
     tolerance_change=1e-10, 
     tolerance_grad=1e-10,
     line_search_fn='strong_wolfe',
@@ -24,7 +33,6 @@ optimizer = optim.LBFGS(
 LOSS = []
 LOSS_PHYS = []
 LOSS_DATA = []
-# Every closure evaluation (incl. line-search trial points): (loss, L_data, L_phys)
 EVALS = []
 _gradients_verified = False
 
@@ -209,9 +217,7 @@ if __name__ == '__main__':
                 plt.ylim((-5,5))
                 plt.pause(0.005)
 
-        # LBFGS's own stopping criteria only end the current step(), so check them here
         if optimizer.state[model.net[0].weight]["n_iter"] == n_before:
-            # step() returned before iterating: parameters didn't move, LOSS[-1] is final
             print(f"Converged (tolerance_grad) at epoch {epoch}")
             break
         if epoch > 0 and abs(LOSS[-1] - LOSS[-2]) < optimizer.defaults["tolerance_change"]:
@@ -223,6 +229,17 @@ if __name__ == '__main__':
         # Record the loss at the final accepted point
         closure()
         log_epoch(-1)
+
+    # Soft-IC PINN from task2_3_newBFGS: trained in a separate process so it gets its own
+    if not SOFT_IC_RESULTS.exists():
+        print("Training soft-IC PINN (marius/task2_3_newBFGS.py) in a subprocess ...")
+        subprocess.run(
+            [sys.executable, "-m", "marius.task2_3_newBFGS"],
+            check=True,
+            cwd=REPO_ROOT,
+            env={**os.environ, "PYTHONPATH": str(REPO_ROOT / "src"), "MPLBACKEND": "Agg"},
+        )
+    soft_pred = torch.from_numpy(np.load(SOFT_IC_RESULTS)["prediction"])  # (500, 1)
 
     with torch.no_grad():
         # Hard-IC model evaluated on t_eval (t_eval[0] == 0)
@@ -243,28 +260,42 @@ if __name__ == '__main__':
 
         plt.clf()
 
-        fig, ax = plt.subplots(1, 3, figsize=(15, 4))
+        fig, ax = plt.subplots(2, 2, figsize=(15, 8))
 
-        ax[0].plot(t_eval.cpu(), true_sol.cpu(), "--", color="black",alpha=1, label="true solution")
-        ax[0].plot(t_eval.cpu(), x_pred.cpu(),alpha=0.7, label="prediction")
-        ax[0].plot(train_points.cpu(), train_targets.cpu(), "o", label="data points")
-        ax[0].legend()
-        ax[0].set_ylim((-5,5))
-        ax[0].set_xlabel("t")
-        ax[0].set_ylabel("x")
+        ax[0,0].plot(t_eval.cpu(), true_sol.cpu(), "--", color="black",alpha=1, label="true solution")
+        ax[0,0].plot(t_eval.cpu(), x_pred.cpu(),alpha=0.7, label="prediction")
+        ax[0,0].plot(train_points.cpu(), train_targets.cpu(), "o", label="data points")
+        ax[0,0].legend()
+        ax[0,0].set_title(f"Hard IC Prediction")
+        ax[0,0].set_ylim((-1.5,1.5))
+        ax[0,0].set_xlabel("t")
+        ax[0,0].set_ylabel("x")
 
-        ax[1].semilogy(LOSS, label="loss", color='tab:blue')
-        ax[1].semilogy(LOSS_DATA, label="loss data", color='tab:orange')
-        ax[1].semilogy(LOSS_PHYS, label="loss phys", color='tab:red')
-        ax[1].legend()
-        ax[1].grid()
-        ax[1].set_xlabel("epoch")
+        ax[0,1].semilogy(LOSS, label="loss", color='tab:blue')
+        ax[0,1].semilogy(LOSS_DATA, label="loss data", color='tab:orange')
+        ax[0,1].semilogy(LOSS_PHYS, label="loss phys", color='tab:red')
+        ax[0,1].legend()
+        ax[0,1].grid()
+        ax[0,1].set_title(f"Hard IC Loss")
+        ax[0,1].set_xlabel("epoch")
 
-        ax[2].plot(t_eval.cpu(), x_dot_true.cpu(), "--", color="black", alpha=1, label="true x_dot")
-        ax[2].plot(t_eval.cpu(), x_dot_pred.cpu(), alpha=0.7, label="PINN x_dot")
-        ax[2].legend()
-        ax[2].set_xlabel("t")
-        ax[2].set_ylabel("x_dot")
+        abs_err = (x_pred - true_sol).abs().cpu()
+        ax[1,0].semilogy(t_eval.cpu(), abs_err, color="tab:green", label="Absolute error")
+        ax[1,0].legend()
+        ax[1,0].grid(True, which="both", alpha=0.3)
+        ax[1,0].set_title(f"Hard IC: max err = {abs_err.max().item():.2e}")
+        ax[1,0].set_xlabel("t")
+        ax[1,0].set_ylabel(r"$|x_{PINN} - x_{true}|$")
+
+        abs_err_soft = (soft_pred - true_sol).abs().cpu()
+        ax[1,1].semilogy(t_eval.cpu(), abs_err_soft, color="tab:purple", label="Absolute error")
+        ax[1,1].legend()
+        ax[1,1].grid(True, which="both", alpha=0.3)
+        ax[1,1].set_title(f"Soft IC: max err = {abs_err_soft.max().item():.2e}")
+        ax[1,1].set_xlabel("t")
+        ax[1,1].set_ylabel(r"$|x_{PINN} - x_{true}|$")
+        ax[1,1].sharey(ax[1,0])
 
         print('Done baby')
+        fig.tight_layout()
         plt.show()
