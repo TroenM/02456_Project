@@ -292,6 +292,7 @@ def report_plot(loss_history: dict, pinn: EncodedFNN):
 
     ax[1].plot([],[], color = "Black", linestyle = "-", label = "Prediction")
     ax[1].plot([],[], color = "Black", marker = "d", markersize = 5, linestyle = "", label = "Analytical")
+    ax[1].set_title("Trajectories", fontsize=fontsize)
     ax[1].legend(fontsize = fontsize)
     ax[1].set_xlabel("t", fontsize = fontsize)
     ax[1].set_ylabel("x", fontsize = fontsize)
@@ -300,15 +301,17 @@ def report_plot(loss_history: dict, pinn: EncodedFNN):
     loss_mask = loss_history["loss"] > 0
     for key, _ in loss_history.items():
         ax[2].semilogy(loss_history[key][loss_mask], label = key)
+
+    ax[2].axvline(EPOCHS_ADAM, linestyle = "--", color = "black")
     ax[2].grid()
     ax[2].set_title("Loss history",  fontsize = fontsize)
     ax[2].set_xlabel("Epoch",  fontsize = fontsize)
     ax[2].set_ylabel("Loss",  fontsize = fontsize)
-    ax[2].legend( fontsize = fontsize)
+    ax[2].legend(fontsize = fontsize, loc = "lower left")
     
 
     fig.tight_layout()
-    fig.savefig("./figures/task3/ex3_4.png", dpi = 600, transparent=True)
+    fig.savefig("./figures/ex3_3.png", dpi = 600, transparent=True)
     plt.show()
 
 
