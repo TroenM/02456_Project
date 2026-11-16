@@ -1,4 +1,5 @@
 from routines.task3.fnn import FNN
+from routines.task3.fnn_encoded import EncodedFNN
 from routines.task3.analytical import analytical, intial_condition
 
 import torch
@@ -10,26 +11,22 @@ print("Using device: ", device)
 torch.manual_seed(42)
 
 # PINN architecture
-NUM_LAYERS = 3
-HIDDEN_SIZE = 50
+NUM_LAYERS = 1
+HIDDEN_SIZE = 128
+NUM_MODES = 10
 
 # Training paramerters
 LAMBDA_IC = torch.tensor([10.0], device=device)
 LAMBDA_BC = torch.tensor([10.0], device=device)
 
-EPOCHS_ADAM = 1000
+EPOCHS_ADAM = 200
 EPOCHS_LBFGS = 200
 
 LR_ADAM = 5e-4
-LR_LBFGS = 1e-4
+LR_LBFGS = 1e-3
 
-TOL_CHANGE = 1e-10 #LBFGS residuel change tolerance (set these low to avoid LBFGS stopping early)
-TOL_GRAD = 1e-10 # LBFGS solution gradient tolerance
-
-
-# Model defition
-pinn = FNN(NUM_LAYERS, HIDDEN_SIZE)
-pinn.to(device)
+TOL_CHANGE = 1e-14 #LBFGS residuel change tolerance (set these low to avoid LBFGS stopping early)
+TOL_GRAD = 1e-14 # LBFGS solution gradient tolerance
 
 # Physical constants
 L = 10.0  # Domain length
@@ -46,6 +43,20 @@ t_grid, x_grid = torch.meshgrid(t_nodes, x_nodes, indexing="ij")
 
 t = t_grid.flatten().unsqueeze(-1)
 x = x_grid.flatten().unsqueeze(-1)
+
+x_in = torch.zeros_like(t)
+x_out = torch.ones_like(t) * L 
+t_ic = torch.zeros_like(x)
+
+# Model defition
+# pinn = FNN(NUM_LAYERS, HIDDEN_SIZE)
+pinn = EncodedFNN(NUM_LAYERS, HIDDEN_SIZE, NUM_MODES, L)
+pinn.to(device)
+try:
+    pinn.encoder.to(device)
+except:
+    pass
+
 
 # TODO: Loop through the values of "alphas" for generalizability once 
 # it works for a single alpha value
@@ -87,9 +98,6 @@ def _loss_bc(t: torch.Tensor, alpha: torch.Tensor, model: FNN) -> torch.Tensor:
     model: PINN(t, x, alpha)
     """
 
-    x_in = torch.zeros_like(t)
-    x_out = torch.ones_like(t) * L 
-
     pred_in = model(t, x_in, alpha)
     pred_out = model(t, x_out, alpha)
 
@@ -106,8 +114,6 @@ def _loss_ic(x: torch.Tensor, alpha: torch.Tensor, model: FNN) -> torch.Tensor:
     alpha: Diffusive coefficient
     model: PINN(t, x, alpha)
     """
-
-    t_ic = torch.zeros_like(x, requires_grad=True)
 
     pred = model(t_ic, x, alpha)
 
@@ -139,9 +145,12 @@ def train_loop(model: FNN):
 
     adam = torch.optim.Adam(model.parameters(), lr = LR_ADAM)
     lbfgs = torch.optim.LBFGS(model.parameters(), lr = LR_LBFGS,
+                              max_iter=EPOCHS_LBFGS,
                               tolerance_change = TOL_CHANGE,
                               tolerance_grad = TOL_GRAD,
-                              max_iter=EPOCHS_LBFGS)
+                              line_search_fn="strong_wolfe",
+                              history_size=50,
+                              )
 
     for epoch in range(EPOCHS_ADAM):
         adam.zero_grad()
@@ -208,10 +217,12 @@ if __name__ == "__main__":
     ax[2,0].set_ylabel("t")
     plt.colorbar(error)
 
-    ax[0, 1].plot(t_nodes.cpu().detach(), pred[:, 0] - pred[:, -1])
+    ax[0, 1].plot(t_nodes.cpu().detach(), pred[:, 0], label = "x = 0")
+    ax[0, 1].plot(t_nodes.cpu().detach(), pred[:, -1], label = "x = L")
     ax[0, 1].set_title("Boundary condition error")
     ax[0, 1].set_xlabel("t")
-    ax[0, 1].set_ylabel("PINN(t, 0) - PINN(t, L)")
+    ax[0, 1].set_ylabel("PINN(t, x)")
+    ax[0, 1].legend()
 
     ax[1, 1].plot(x_nodes.cpu().detach(), pred[0, :] - intial_condition(x_nodes.cpu(), L).detach())
     ax[1, 1].set_title("Initial condition error")
